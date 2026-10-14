@@ -120,6 +120,9 @@ val sharedSourceIncludes = listOf(
     "com/bitchat/android/util/BinaryEncodingUtils.kt",
 )
 val sharedSourceExcludes = listOf(
+    // These models belong to the phone's Monero integration.
+    "com/bitchat/android/model/Message.java",
+    "com/bitchat/android/model/UserProfile.java",
     "com/bitchat/android/model/FileSharingManager.kt",
     // The watch has no spam filter toggle, so it keeps the filter's default (on).
     "com/bitchat/android/spam/SpamFilterPreferences.kt",

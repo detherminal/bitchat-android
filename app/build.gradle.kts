@@ -29,6 +29,7 @@ require(
 android {
     namespace = "com.bitchat.android"
     compileSdk = libs.versions.compileSdk.get().toInt()
+    ndkVersion = "28.0.13004108"
     buildToolsVersion = libs.versions.buildTools.get()
     if (releaseUiTests) testBuildType = "release"
 
@@ -54,6 +55,7 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+
     }
 
     dependenciesInfo {
@@ -80,8 +82,10 @@ android {
                 signingConfig = signingConfigs.getByName("debug")
                 proguardFiles("release-instrumentation.pro")
             }
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // Preserve the fork's JNI build defaults. The upstream scanner
+            // instrumentation still needs a minified release variant.
+            isMinifyEnabled = releaseUiTests
+            isShrinkResources = releaseUiTests
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -112,19 +116,36 @@ android {
         }
     }
 
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+    // Updated packaging configuration for Monerujo
+    packaging {
+        // For .so files (native libraries)
+        jniLibs {
+            pickFirsts += "**/libc++_shared.so"
+            pickFirsts += "**/libjsc.so"
+            pickFirsts += "**/libmonerujo.so"  // Add Monerujo library
+        }
+        // For other resources
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "META-INF/DEPENDENCIES"
+            excludes += "META-INF/LICENSE"
+            excludes += "META-INF/LICENSE.txt"
+            excludes += "META-INF/NOTICE"
+            excludes += "META-INF/NOTICE.txt"
+            excludes += setOf("META-INF/LICENSE.md", "META-INF/LICENSE-NOTICE.md", "META-INF/NOTICE.md")
+        }
     }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
     }
-    packaging {
-        resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
-        }
-    }
+
     lint {
         baseline = file("lint-baseline.xml")
         abortOnError = false
@@ -142,11 +163,19 @@ composeCompiler {
 kotlin {
     jvmToolchain(21)
     compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_11)
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 
 dependencies {
+    // --- Lombok (compile-time only, not packaged in APK) ---
+    compileOnly("org.projectlombok:lombok:1.18.46")
+    annotationProcessor("org.projectlombok:lombok:1.18.46")
+
+    // Optional: For annotation processing in test sources
+    testCompileOnly("org.projectlombok:lombok:1.18.46")
+    testAnnotationProcessor("org.projectlombok:lombok:1.18.46")
+
     // Core Android dependencies
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -181,11 +210,27 @@ dependencies {
     // JSON
     implementation(libs.gson)
     
+    // Guava
+    implementation(libs.guava)
+
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)
     
     // Bluetooth
     implementation(libs.nordic.ble)
+
+    // Monerujo dependencies
+    implementation("org.json:json:20231013")
+
+    // Logging
+    implementation("com.jakewharton.timber:timber:5.0.1")
+
+    // Networking
+    implementation("com.squareup.retrofit2:retrofit:2.9.0")
+    implementation("com.squareup.retrofit2:converter-gson:2.9.0")
+
+    implementation("androidx.recyclerview:recyclerview:1.3.2")
+
 
     // WebSocket
     implementation(libs.okhttp)

@@ -47,7 +47,10 @@ class BluetoothGattClientManager(
     private val bluetoothManager: BluetoothManager = 
         context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
     private val bluetoothAdapter: BluetoothAdapter? = bluetoothManager.adapter
-    private val bleScanner: BluetoothLeScanner? = bluetoothAdapter?.bluetoothLeScanner
+    // Bluetooth may be enabled after this manager is constructed during onboarding. Resolve the
+    // scanner lazily so a temporary null value does not permanently disable discovery.
+    private val bleScanner: BluetoothLeScanner?
+        get() = bluetoothAdapter?.bluetoothLeScanner
 
     private fun isBleTransportEnabled(): Boolean {
         return try {
@@ -206,7 +209,8 @@ class BluetoothGattClientManager(
     private fun startScanning() {
         // Respect debug setting
         val enabled = isClientRoleEnabled()
-        if (!permissionManager.hasBluetoothPermissions() || bleScanner == null || !isActive || !enabled) return
+        if (!permissionManager.hasBluetoothPermissions() || !isActive || !enabled) return
+        val scanner = bleScanner ?: return
         
         // Rate limit scan starts to prevent "scanning too frequently" errors
         val currentTime = System.currentTimeMillis()
@@ -290,7 +294,7 @@ class BluetoothGattClientManager(
             lastScanStartTime = currentTime
             isCurrentlyScanning = true
             
-            bleScanner.startScan(scanFilters, powerManager.getScanSettings(), scanCallback)
+            scanner.startScan(scanFilters, powerManager.getScanSettings(), scanCallback)
             Log.i(TAG, "BLE scan started")
         } catch (e: Exception) {
             Log.e(TAG, "Exception starting scan: ${e.message}")
@@ -303,12 +307,13 @@ class BluetoothGattClientManager(
      */
     @Suppress("DEPRECATION")
     private fun stopScanning(force: Boolean = false) {
-        if (!permissionManager.hasBluetoothPermissions() || bleScanner == null) return
+        if (!permissionManager.hasBluetoothPermissions()) return
+        val scanner = bleScanner ?: return
         
         if (isCurrentlyScanning || force) {
             try {
                 scanCallback?.let {
-                    bleScanner.stopScan(it)
+                    scanner.stopScan(it)
                     Log.i(TAG, "BLE scan stopped")
                 }
             } catch (e: Exception) {
@@ -642,7 +647,7 @@ class BluetoothGattClientManager(
                     delegate?.onGattClientWriteComplete(gatt.device.address, linkID, status)
                 }
             }
-            
+
         }
         
         inFlightConnectAddresses.add(deviceAddress)
