@@ -43,6 +43,14 @@ This project is released into the public domain. See the [LICENSE](LICENSE.md) f
 - **Emergency Wipe**: Triple-tap to instantly clear all data
 - **Cross-Platform**: Binary protocol compatible with bitchat on iOS and macOS
 
+## Monero Integration
+
+Bitchat Android includes a Monero payment flow that uses private mesh messaging to exchange payment details and transaction IDs between peers. The included demo shows the user flow from sharing a payment address through reviewing the detected transaction in Transaction History.
+
+[![Watch the Monero integration demo](docs/media/bitchat_with_monero_demo.jpg)](docs/media/bitchat_with_monero_demo.mp4)
+
+[Open the full Monero demo video](docs/media/bitchat_with_monero_demo.mp4) (MP4, 1:27)
+
 ## Technical Architecture
 
 ### Bluetooth Mesh Network (Offline)
