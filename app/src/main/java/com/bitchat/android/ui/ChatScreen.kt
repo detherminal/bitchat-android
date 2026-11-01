@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CircleShape
@@ -44,6 +45,49 @@ import com.bitchat.android.ui.media.FullScreenImageViewer
 import com.bitchat.android.ui.theme.BitchatMotion
 import com.bitchat.android.ui.reactions.ReactionPickerHost
 import com.bitchat.android.ui.reactions.rememberReactionPickerState
+
+import android.util.Log
+import androidx.compose.material.icons.automirrored.filled.Send
+import com.bitchat.android.monero.wallet.WalletSuite
+import com.bitchat.android.monero.messaging.MoneroMessageHandler
+import com.bitchat.android.monero.bluetooth.MoneroChatTransferManager
+import com.bitchat.android.monero.utils.MoneroValidator
+import java.math.BigDecimal
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private val MoneroStatusBarHeight = 40.dp
+
+private val moneroAmountInputPattern = Regex(
+    """^(?:\d+(?:[.,]\d{1,12})?|[.,]\d{1,12})(?:\s*[xX][mM][rR])?$"""
+)
+private val moneroSuffixPattern = Regex("""\b[xX][mM][rR]\b""")
+
+/**
+ * Parses the amount typed in the chat box without accepting arbitrary text or
+ * scientific notation. The XMR suffix is intentionally optional for the
+ * manual Monero mode, but is what makes auto-detection explicit and safe.
+ */
+private fun parseMoneroAmountInput(input: String): String? {
+    val trimmed = input.trim()
+    if (!moneroAmountInputPattern.matches(trimmed)) return null
+
+    val normalized = trimmed
+        .replace(Regex("""\s*[xX][mM][rR]\s*$"""), "")
+        .trim()
+        .replace(',', '.')
+
+    return runCatching {
+        if (BigDecimal(normalized).signum() > 0) normalized else null
+    }.getOrNull()
+}
+
+private fun containsMoneroSuffix(input: String): Boolean =
+    moneroSuffixPattern.containsMatchIn(input)
+
+private fun moneroAmountToAtomic(amount: String): Long? = runCatching {
+    BigDecimal(amount).movePointRight(12).longValueExact()
+}.getOrNull()
 
 /**
  * Main ChatScreen - REFACTORED to use component-based architecture
@@ -83,6 +127,34 @@ fun ChatScreen(viewModel: ChatViewModel) {
 
     var messageText by remember { mutableStateOf(TextFieldValue("")) }
     var showLocationChannelsSheet by remember { mutableStateOf(false) }
+
+    // ── Monero state ──────────────────────────────────────────────────────
+    val walletSuite = viewModel.walletSuite
+    val moneroMessageHandler = viewModel.moneroMessageHandler
+    val isMoneroModeActive = viewModel.isMoneroModeActive
+    val walletStatusMessage = viewModel.walletStatusMessage
+    val isWalletReady = viewModel.isWalletReady
+    val peerMoneroAddresses by viewModel.peerMoneroAddresses.collectAsStateWithLifecycle()
+    val moneroChatTransferManager = viewModel.moneroChatTransferManager
+    val myWalletAddress by viewModel.myWalletAddress.collectAsStateWithLifecycle()
+    val showDaemonConfigDialog = viewModel.showDaemonConfigDialog
+    val daemonConfigLoading = viewModel.daemonConfigLoading
+    val currentBalance = viewModel.currentBalance
+    val isSyncing = viewModel.isSyncing
+    val syncProgress = viewModel.syncProgress
+    val transactionHistory by viewModel.transactionHistory.collectAsStateWithLifecycle()
+    val isTransactionHistoryLoading by viewModel.isTransactionHistoryLoading.collectAsStateWithLifecycle()
+    val transactionHistoryError by viewModel.transactionHistoryError.collectAsStateWithLifecycle()
+    var showMoneroConfirmDialog by remember { mutableStateOf(false) }
+    var pendingMoneroAmount by remember { mutableStateOf("") }
+    var pendingMoneroFeeAtomic by remember { mutableStateOf<Long?>(null) }
+    var pendingMoneropeer by remember { mutableStateOf("") }
+    var pendingMoneroAddress by remember { mutableStateOf("") }
+    var isPreparingMoneroTransaction by remember { mutableStateOf(false) }
+    var isMoneroSendInProgress by remember { mutableStateOf(false) }
+    var showTransactionHistorySheet by remember { mutableStateOf(false) }
+    var showRestoreWalletDialog by remember { mutableStateOf(false) }
+    // ── End Monero state ──────────────────────────────────────────────────
     var showPlaceFeedSheet by remember { mutableStateOf(false) }
     // Triple-tapping the logo asks first: the same logo opens App Info on a
     // single tap, so a fumbled tap must never be able to wipe the device.
@@ -224,6 +296,98 @@ fun ChatScreen(viewModel: ChatViewModel) {
     }
 
     // Use WindowInsets to handle keyboard properly
+
+    // ── Monero transaction sender ─────────────────────────────────────────
+    fun sendMoneroTransaction(amount: String, peer: String, toAddress: String, cachedBalance: Long, cachedUnlocked: Long) {
+        if (isMoneroSendInProgress) return
+        isMoneroSendInProgress = true
+        Log.d("ChatScreen", "=== MONERO SEND INITIATED ===")
+        Log.d("ChatScreen", "Amount to send: $amount")
+        viewModel.addSystemMessage("⏳ Preparing transaction of $amount XMR...")
+        val activeWallet = walletSuite
+        if (activeWallet == null) {
+            isMoneroSendInProgress = false
+            viewModel.addSystemMessage("❌ Wallet is not ready")
+            return
+        }
+        activeWallet.sendTransaction(
+            toAddress,
+            amount,
+            cachedBalance,
+            cachedUnlocked,
+            object : WalletSuite.TransactionCallback {
+                override fun onSuccess(txId: String, sentAmount: Long) {
+                    isMoneroSendInProgress = false
+                    val sentAmountXmr = WalletSuite.convertAtomicToXmr(sentAmount)
+                    Log.i("ChatScreen", "=== MONERO SEND SUCCESSFUL === Amount: $sentAmountXmr XMR")
+                    viewModel.addSystemMessage("✅ Sent $sentAmountXmr XMR successfully")
+                    val txMessage = moneroMessageHandler.createTransactionIdMessage(
+                        txId = txId,
+                        amount = sentAmountXmr,
+                        toAddress = toAddress
+                    )
+                    viewModel.sendDirectMessage(peer, txMessage)
+                }
+                override fun onError(error: String) {
+                    isMoneroSendInProgress = false
+                    Log.e("ChatScreen", "=== MONERO SEND FAILED === $error")
+                    viewModel.addSystemMessage("❌ Transaction failed: $error")
+                }
+            }
+        )
+    }
+    // ── End Monero transaction sender ─────────────────────────────────────
+
+    // ── Wallet initialization ─────────────────────────────────────────────
+    LaunchedEffect(Unit) {
+        viewModel.initializeWalletSuite(context, object : WalletSuite.WalletStatusListener {
+            override fun onWalletInitialized(success: Boolean, message: String, address: String?) {
+                viewModel.updateWalletReadyState(success)
+                if (success) {
+                    viewModel.updateWalletStatusMessage("Wallet ready")
+                    if (!address.isNullOrEmpty()) {
+                        viewModel.updateMyWalletAddress(address)
+                    } else {
+                        viewModel.walletSuite?.getAddress(object : WalletSuite.AddressCallback {
+                            override fun onSuccess(addr: String) {
+                                viewModel.updateMyWalletAddress(addr)
+                            }
+                            override fun onError(error: String) {
+                                Log.e("ChatScreen", "Failed to get address: $error")
+                            }
+                        })
+                    }
+                } else {
+                    viewModel.updateWalletStatusMessage("Init failed: $message")
+                }
+            }
+            override fun onBalanceUpdated(balance: Long, unlockedBalance: Long) {
+                viewModel.updateCachedBalance(balance)
+                viewModel.updateCachedUnlockedBalance(unlockedBalance)
+                viewModel.updateCurrentBalance(
+                    WalletSuite.convertAtomicToXmr(unlockedBalance),
+                    WalletSuite.convertAtomicToXmr(balance)
+                )
+            }
+            override fun onSyncProgress(height: Long, startHeight: Long, targetHeight: Long, percentDone: Double) {
+                val syncing = percentDone < 100.0 && (targetHeight <= 0 || (targetHeight - height) > 3)
+                val displayTarget = if (targetHeight > 0) Math.max(height, targetHeight) else height
+                viewModel.walletHeight = height
+                viewModel.daemonHeight = displayTarget
+                val progress = if (!syncing) 100 else percentDone.toInt().coerceIn(0, 99)
+                viewModel.updateSyncState(syncing, progress)
+                if (syncing) viewModel.updateWalletStatusMessage("Syncing: $progress% ($height/$displayTarget)")
+                else viewModel.updateWalletStatusMessage("Synchronized")
+            }
+        })
+    }
+
+    // A payment mode belongs to one private conversation. Do not carry it to
+    // another peer or to the public/channel composer by accident.
+    LaunchedEffect(selectedPrivatePeer) {
+        viewModel.isMoneroModeActive = false
+    }
+    // ── End Wallet initialization ─────────────────────────────────────────
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -270,7 +434,7 @@ fun ChatScreen(viewModel: ChatViewModel) {
                 conversationKey = conversationKey,
                 replyLabels = replyLabels,
                 contentPadding = PaddingValues(
-                    top = statusBarHeight + headerHeight,
+                    top = statusBarHeight + headerHeight + MoneroStatusBarHeight,
                     bottom = composerHeight
                 ),
                 forceScrollToBottom = forceScrollToBottom,
@@ -334,6 +498,10 @@ fun ChatScreen(viewModel: ChatViewModel) {
         }
     }
 
+        val canReceiveMonero = selectedPrivatePeer != null &&
+            isWalletReady &&
+            peerMoneroAddresses.containsKey(selectedPrivatePeer)
+
     ChatInputSection(
         modifier = Modifier
             .align(Alignment.BottomCenter)
@@ -346,17 +514,100 @@ fun ChatScreen(viewModel: ChatViewModel) {
             viewModel.setConversationDraft(selectedPrivatePeer, newText.text)
             viewModel.updateCommandSuggestions(newText.text)
             viewModel.updateMentionSuggestions(newText.text)
+            // An explicit XMR suffix opts into payment mode automatically once
+            // this private chat has a wallet address for the recipient.
+            if (canReceiveMonero && parseMoneroAmountInput(newText.text) != null && containsMoneroSuffix(newText.text)) {
+                viewModel.isMoneroModeActive = true
+            }
         },
         onSend = {
-            if (messageText.text.trim().isNotEmpty()) {
-                viewModel.sendComposerMessage(composerKey, messageText.text.trim()) { accepted ->
-                    if (accepted) {
-                        messageText = TextFieldValue("")
-                        viewModel.setConversationDraft(selectedPrivatePeer, "")
-                        // Clearing the field in code does not run onMessageTextChange,
-                        // so the popups have to be dismissed here.
-                        viewModel.clearSuggestions()
-                        forceScrollToBottom = !forceScrollToBottom
+            val trimmedText = messageText.text.trim()
+            if (trimmedText.isNotEmpty()) {
+                val looksLikeMoneroPayment = containsMoneroSuffix(trimmedText)
+                val shouldSendMonero = selectedPrivatePeer != null &&
+                    (isMoneroModeActive || looksLikeMoneroPayment)
+
+                if (shouldSendMonero) {
+                    val receiverMoneroAddress = peerMoneroAddresses[selectedPrivatePeer]
+                    val amountText = parseMoneroAmountInput(trimmedText)
+                    if (!canReceiveMonero || receiverMoneroAddress == null) {
+                        viewModel.addSystemMessage(
+                            "❌ Monero can only be sent in a private chat after the recipient shares an address"
+                        )
+                    } else if (amountText == null) {
+                        viewModel.addSystemMessage("❌ Invalid XMR amount")
+                    } else if (!MoneroValidator.isValidAddress(receiverMoneroAddress)) {
+                        viewModel.addSystemMessage("❌ Recipient address is invalid")
+                    } else {
+                        val validation = MoneroValidator.validateAmount(amountText)
+                        val amountAtomic = moneroAmountToAtomic(amountText)
+                        if (!validation.isValid()) {
+                            viewModel.addSystemMessage("❌ ${validation.message}")
+                        } else if (amountAtomic == null) {
+                            viewModel.addSystemMessage("❌ Invalid XMR amount")
+                        } else if (isPreparingMoneroTransaction || isMoneroSendInProgress) {
+                            viewModel.addSystemMessage("⏳ A Monero transaction is already being prepared")
+                        } else if (amountAtomic > viewModel.getCachedUnlockedBalance()) {
+                            viewModel.addSystemMessage(
+                                "❌ Insufficient unlocked balance. Available: " +
+                                    "${WalletSuite.convertAtomicToXmr(viewModel.getCachedUnlockedBalance())} XMR"
+                            )
+                        } else {
+                            pendingMoneroAmount = amountText
+                            pendingMoneropeer = selectedPrivatePeer.orEmpty()
+                            pendingMoneroAddress = receiverMoneroAddress
+                            pendingMoneroFeeAtomic = null
+                            isPreparingMoneroTransaction = true
+                            viewModel.addSystemMessage("⏳ Estimating Monero network fee...")
+
+                            val activeWallet = walletSuite
+                            if (activeWallet == null) {
+                                isPreparingMoneroTransaction = false
+                                viewModel.addSystemMessage("❌ Wallet is not ready")
+                            } else {
+                                activeWallet.estimateTransactionFee(
+                                    receiverMoneroAddress,
+                                    amountText,
+                                    object : WalletSuite.FeeEstimateCallback {
+                                        override fun onSuccess(feeAtomic: Long) {
+                                            isPreparingMoneroTransaction = false
+                                            val unlockedBalance = viewModel.getCachedUnlockedBalance()
+                                            val totalAtomic = if (Long.MAX_VALUE - amountAtomic < feeAtomic) {
+                                                Long.MAX_VALUE
+                                            } else {
+                                                amountAtomic + feeAtomic
+                                            }
+                                            if (totalAtomic > unlockedBalance) {
+                                                viewModel.addSystemMessage(
+                                                    "❌ Insufficient unlocked balance including fee. " +
+                                                        "Required: ${WalletSuite.convertAtomicToXmr(totalAtomic)} XMR, " +
+                                                        "available: ${WalletSuite.convertAtomicToXmr(unlockedBalance)} XMR"
+                                                )
+                                            } else {
+                                                pendingMoneroFeeAtomic = feeAtomic
+                                                showMoneroConfirmDialog = true
+                                            }
+                                        }
+
+                                        override fun onError(error: String) {
+                                            isPreparingMoneroTransaction = false
+                                            viewModel.addSystemMessage("❌ Could not estimate network fee: $error")
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    viewModel.sendComposerMessage(composerKey, trimmedText) { accepted ->
+                        if (accepted) {
+                            messageText = TextFieldValue("")
+                            viewModel.setConversationDraft(selectedPrivatePeer, "")
+                            // Clearing the field in code does not run onMessageTextChange,
+                            // so the popups have to be dismissed here.
+                            viewModel.clearSuggestions()
+                            forceScrollToBottom = !forceScrollToBottom
+                        }
                     }
                 }
             }
@@ -395,11 +646,10 @@ fun ChatScreen(viewModel: ChatViewModel) {
                         )
                     }
                 },
-                selectedPrivatePeer = null,
+                selectedPrivatePeer = selectedPrivatePeer,
                 currentChannel = currentChannel,
                 nickname = nickname,
                 colorScheme = colorScheme,
-                showMediaButtons = showMediaButtons,
                 showBridgeScopeToggle = bridgeUiState.enabled &&
                     currentChannel == null &&
                     selectedLocationChannel !is com.bitchat.android.geohash.ChannelID.Location,
@@ -409,7 +659,24 @@ fun ChatScreen(viewModel: ChatViewModel) {
                 },
                 replyTarget = replyTarget,
                 replyAccent = replyAccent,
-                onCancelReply = { viewModel.cancelReply(composerKey) }
+                onCancelReply = { viewModel.cancelReply(composerKey) },
+                showMediaButtons = showMediaButtons,
+                isMoneroModeActive = isMoneroModeActive,
+                onMoneroAddressShare = {
+                    val peer = selectedPrivatePeer
+                    val address = myWalletAddress
+                    if (peer != null && address != null && isWalletReady) {
+                        viewModel.shareMoneroAddressWithPeer(peer, address)
+                    } else {
+                        viewModel.addSystemMessage("❌ Wallet address is not ready")
+                    }
+                },
+                onMoneroModeToggle = {
+                    if (selectedPrivatePeer != null && isWalletReady) {
+                        viewModel.isMoneroModeActive = !isMoneroModeActive
+                    }
+                },
+                isWalletReady = isWalletReady
             )
           }
         }
@@ -425,7 +692,12 @@ fun ChatScreen(viewModel: ChatViewModel) {
             onShowAppInfo = { viewModel.showAppInfo() },
             onPanicClear = { showPanicConfirmation = true },
             onLocationChannelsClick = { showLocationChannelsSheet = true },
-            onPlaceFeedClick = { showPlaceFeedSheet = true }
+            onPlaceFeedClick = { showPlaceFeedSheet = true },
+            isWalletReady = isWalletReady,
+            currentBalance = currentBalance,
+            walletStatusMessage = walletStatusMessage,
+            isSyncing = isSyncing,
+            syncProgress = syncProgress,
         )
 
         // Scroll-to-bottom floating button
@@ -493,6 +765,111 @@ fun ChatScreen(viewModel: ChatViewModel) {
     }
 
     // Dialogs and Sheets
+
+    // ── Monero dialogs ────────────────────────────────────────────────────
+    RestoreWalletDialog(
+        isVisible = showRestoreWalletDialog,
+        // The active wallet's birthday belongs to the wallet being replaced and
+        // may be newer than the first transaction in the seed being restored.
+        // Default to a full scan unless the user explicitly supplies a height.
+        defaultBirthdayHeight = 0L,
+        onDismiss = { showRestoreWalletDialog = false },
+        onRestore = { seed, birthdayBlock ->
+            viewModel.changeWalletFromSeed(seed, birthdayBlock)
+            showRestoreWalletDialog = false
+        }
+    )
+
+    if (showMoneroConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!isMoneroSendInProgress) {
+                    showMoneroConfirmDialog = false
+                    pendingMoneroFeeAtomic = null
+                }
+            },
+            title = { Text("Confirm Monero Transaction") },
+            text = {
+                Column {
+                    Text("Amount: $pendingMoneroAmount XMR")
+                    pendingMoneroFeeAtomic?.let { feeAtomic ->
+                        Text("Estimated network fee: ${WalletSuite.convertAtomicToXmr(feeAtomic)} XMR")
+                        val amountAtomic = moneroAmountToAtomic(pendingMoneroAmount)
+                        if (amountAtomic != null && Long.MAX_VALUE - amountAtomic >= feeAtomic) {
+                            Text(
+                                "Estimated total: ${WalletSuite.convertAtomicToXmr(amountAtomic + feeAtomic)} XMR",
+                                style = androidx.compose.material3.MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
+                    Text("Send to:")
+                    Text(
+                        text = if (pendingMoneroAddress.length > 20)
+                            "${pendingMoneroAddress.take(10)}...${pendingMoneroAddress.takeLast(10)}"
+                        else pendingMoneroAddress,
+                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !isMoneroSendInProgress,
+                    onClick = {
+                        val amountAtomic = moneroAmountToAtomic(pendingMoneroAmount)
+                        val feeAtomic = pendingMoneroFeeAtomic
+                        val unlockedBalance = viewModel.getCachedUnlockedBalance()
+                        val totalAtomic = if (amountAtomic != null && feeAtomic != null && Long.MAX_VALUE - amountAtomic >= feeAtomic) {
+                            amountAtomic + feeAtomic
+                        } else {
+                            Long.MAX_VALUE
+                        }
+
+                        if (amountAtomic == null || feeAtomic == null) {
+                            showMoneroConfirmDialog = false
+                            pendingMoneroFeeAtomic = null
+                            viewModel.addSystemMessage("❌ Transaction details are no longer valid")
+                        } else if (totalAtomic > unlockedBalance) {
+                            showMoneroConfirmDialog = false
+                            pendingMoneroFeeAtomic = null
+                            viewModel.addSystemMessage(
+                                "❌ Balance changed. Required: ${WalletSuite.convertAtomicToXmr(totalAtomic)} XMR, " +
+                                    "available: ${WalletSuite.convertAtomicToXmr(unlockedBalance)} XMR"
+                            )
+                        } else {
+                            showMoneroConfirmDialog = false
+                            pendingMoneroFeeAtomic = null
+                            messageText = TextFieldValue("")
+                            sendMoneroTransaction(
+                                pendingMoneroAmount,
+                                pendingMoneropeer,
+                                pendingMoneroAddress,
+                                viewModel.getCachedBalance(),
+                                unlockedBalance
+                            )
+                        }
+                    }
+                ) { Text("Send") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isMoneroSendInProgress,
+                    onClick = {
+                        showMoneroConfirmDialog = false
+                        pendingMoneroFeeAtomic = null
+                    }
+                ) { Text("Cancel") }
+            }
+        )
+    }
+
+    DaemonConfigDialog(
+        isVisible = showDaemonConfigDialog,
+        isLoading = daemonConfigLoading,
+        onDismiss = { viewModel.hideDaemonConfigDialog() },
+        onSave = { config -> viewModel.saveDaemonConfigAndReconnect(config) }
+    )
+    // ── End Monero dialogs ────────────────────────────────────────────────
+
     ChatDialogs(
         showAppInfo = showAppInfo,
         onAppInfoDismiss = { viewModel.hideAppInfo() },
@@ -514,6 +891,20 @@ fun ChatScreen(viewModel: ChatViewModel) {
         onSecurityVerificationSheetDismiss = viewModel::hideSecurityVerificationSheet,
         showMeshPeerListSheet = showMeshPeerListSheet,
         onMeshPeerListDismiss = viewModel::hideMeshPeerList,
+        onShowRestoreWalletDialog = { showRestoreWalletDialog = true },
+        onShowTransactionHistory = {
+            showTransactionHistorySheet = true
+            viewModel.loadTransactionHistory()
+        },
+    )
+
+    MoneroTransactionHistorySheet(
+        isPresented = showTransactionHistorySheet,
+        transactions = transactionHistory,
+        isLoading = isTransactionHistoryLoading,
+        error = transactionHistoryError,
+        onRefresh = viewModel::loadTransactionHistory,
+        onDismiss = { showTransactionHistorySheet = false }
     )
 
     if (showPanicConfirmation) {
@@ -592,6 +983,11 @@ fun ChatInputSection(
     nickname: String,
     colorScheme: ColorScheme,
     showMediaButtons: Boolean,
+    showMoneroControls: Boolean = selectedPrivatePeer != null,
+    isMoneroModeActive: Boolean = false,
+    onMoneroModeToggle: () -> Unit = {},
+    onMoneroAddressShare: () -> Unit = {},
+    isWalletReady: Boolean = false,
     recorderFactory: ((String?, String?) -> com.bitchat.android.features.voice.VoiceRecorder)? = null,
     showBridgeScopeToggle: Boolean = false,
     bridgeNearbyOnly: Boolean = false,
@@ -709,6 +1105,11 @@ fun ChatInputSection(
             currentChannel = currentChannel,
             nickname = nickname,
             showMediaButtons = showMediaButtons,
+            showMoneroControls = showMoneroControls,
+            isMoneroModeActive = isMoneroModeActive,
+            onMoneroModeToggle = onMoneroModeToggle,
+            onMoneroAddressShare = onMoneroAddressShare,
+            isWalletReady = isWalletReady,
             mentionPeerIdentities = mentionPeerIdentities,
             recorderFactory = recorderFactory,
             activePublicTalker = activePublicTalker,
@@ -747,7 +1148,12 @@ private fun ChatFloatingHeader(
     onShowAppInfo: () -> Unit,
     onPanicClear: () -> Unit,
     onLocationChannelsClick: () -> Unit,
-    onPlaceFeedClick: () -> Unit
+    onPlaceFeedClick: () -> Unit,
+    isWalletReady: Boolean = false,
+    currentBalance: String = "0.000000",
+    walletStatusMessage: String = "",
+    isSyncing: Boolean = false,
+    syncProgress: Int = 0
 ) {
 
     Box(
@@ -771,23 +1177,34 @@ private fun ChatFloatingHeader(
         // applies its own minimum heights, which made the header's spacing impossible to specify
         // exactly. Height and edge insets belong to each header variant, so that a conversation
         // header rendered here and one rendered in a sheet are laid out identically.
-        ChatHeaderContent(
-            selectedPrivatePeer = selectedPrivatePeer,
-            currentChannel = currentChannel,
-            nickname = nickname,
-            viewModel = viewModel,
-            onBackClick = {
-                when {
-                    selectedPrivatePeer != null -> viewModel.endPrivateChat()
-                    currentChannel != null -> viewModel.switchToChannel(null)
-                }
-            },
-            onSidebarClick = onSidebarToggle,
-            onTripleClick = onPanicClear,
-            onShowAppInfo = onShowAppInfo,
-            onLocationChannelsClick = onLocationChannelsClick,
-            onPlaceFeedClick = onPlaceFeedClick
-        )
+        Column {
+            ChatHeaderContent(
+                selectedPrivatePeer = selectedPrivatePeer,
+                currentChannel = currentChannel,
+                nickname = nickname,
+                viewModel = viewModel,
+                onBackClick = {
+                    when {
+                        selectedPrivatePeer != null -> viewModel.endPrivateChat()
+                        currentChannel != null -> viewModel.switchToChannel(null)
+                    }
+                },
+                onSidebarClick = onSidebarToggle,
+                onTripleClick = onPanicClear,
+                onShowAppInfo = onShowAppInfo,
+                onLocationChannelsClick = onLocationChannelsClick,
+                onPlaceFeedClick = onPlaceFeedClick
+            )
+            MoneroWalletStatusBar(
+                isWalletReady = isWalletReady,
+                currentBalance = if (currentBalance != "0.000000" && currentBalance != "0.0" && currentBalance != "0") currentBalance else viewModel.totalBalance,
+                walletStatusMessage = walletStatusMessage,
+                isSyncing = isSyncing,
+                syncProgress = syncProgress,
+                onStartSync = { viewModel.startManualSync() },
+                onStopSync = { viewModel.stopSync() }
+            )
+        }
     }
 }
 
@@ -851,6 +1268,8 @@ private fun ChatDialogs(
     onSecurityVerificationSheetDismiss: () -> Unit,
     showMeshPeerListSheet: Boolean,
     onMeshPeerListDismiss: () -> Unit,
+    onShowRestoreWalletDialog: () -> Unit = {},
+    onShowTransactionHistory: () -> Unit = {},
 ) {
     val privateChatSheetPeer by viewModel.privateChatSheetPeer.collectAsStateWithLifecycle()
 
@@ -911,7 +1330,15 @@ private fun ChatDialogs(
             viewModel = viewModel,
             onDismiss = onMeshPeerListDismiss,
             // Stacks on top of the network sheet, so dismissing it lands back here.
-            onShowVerification = viewModel::showVerificationSheet
+            onShowVerification = viewModel::showVerificationSheet,
+            onShowRestoreWalletDialog = {
+                onMeshPeerListDismiss()
+                onShowRestoreWalletDialog()
+            },
+            onShowTransactionHistory = {
+                onMeshPeerListDismiss()
+                onShowTransactionHistory()
+            }
         )
     }
 
@@ -941,5 +1368,47 @@ private fun ChatDialogs(
                 viewModel.endPrivateChat()
             }
         )
+    }
+}
+
+@Composable
+private fun MoneroWalletStatusBar(
+    isWalletReady: Boolean,
+    currentBalance: String,
+    walletStatusMessage: String,
+    isSyncing: Boolean,
+    syncProgress: Int,
+    onStartSync: () -> Unit,
+    onStopSync: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = androidx.compose.material3.MaterialTheme.colorScheme.surface,
+        tonalElevation = 2.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = if (isSyncing) "Syncing: $syncProgress%" else if (isWalletReady) "XMR: $currentBalance" else walletStatusMessage,
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                    color = if (isSyncing) Color(0xFFFF9500) else if (isWalletReady) Color(0xFF4CAF50) else Color.Gray
+                )
+            }
+            Row {
+                IconButton(onClick = if (isSyncing) onStopSync else onStartSync, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = if (isSyncing) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                        contentDescription = if (isSyncing) "Stop sync" else "Start sync",
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
     }
 }

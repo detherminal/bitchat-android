@@ -19,6 +19,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bitchat.android.ui.theme.BitchatFontFamily
 import com.bitchat.android.ui.theme.colorForPeer
 import com.bitchat.android.R
+import com.bitchat.android.geohash.ChannelID
+import com.bitchat.android.nostr.GeohashAliasRegistry
+import com.bitchat.android.nostr.GeohashConversationRegistry
 import com.bitchat.android.ui.theme.LocalBitchatPalette
 import java.util.*
 
@@ -45,6 +48,40 @@ fun GeohashPeopleList(
     val teleportedGeo by viewModel.teleportedGeo.collectAsStateWithLifecycle()
     val nickname by viewModel.nickname.collectAsStateWithLifecycle()
     val unreadPrivateMessages by viewModel.unreadPrivateMessages.collectAsStateWithLifecycle()
+    val privateChats by viewModel.privateChats.collectAsStateWithLifecycle()
+    val peerNicknames by viewModel.peerNicknames.collectAsStateWithLifecycle()
+
+    // Presence events expire after a few minutes. Keep a previously opened
+    // Nostr DM reachable in the active geohash even when the other peer is
+    // temporarily offline; this is also where Nostr-only conversations are
+    // expected to appear instead of the Bluetooth people list.
+    val knownNostrPeople = remember(privateChats, selectedLocationChannel, peerNicknames) {
+        val geohash = (selectedLocationChannel as? ChannelID.Location)?.channel?.geohash
+        if (geohash == null) {
+            emptyList()
+        } else {
+            privateChats.keys
+                .filter { key ->
+                    key.startsWith("nostr_") && GeohashConversationRegistry.get(key) == geohash
+                }
+                .mapNotNull { key ->
+                    val pubkey = GeohashAliasRegistry.get(key)?.lowercase() ?: return@mapNotNull null
+                    val latestMessage = privateChats[key].orEmpty().maxByOrNull { it.timestamp }
+                    GeoPerson(
+                        id = pubkey,
+                        displayName = peerNicknames[key]
+                            ?: latestMessage?.sender
+                            ?: key.take(12),
+                        lastSeen = latestMessage?.timestamp ?: Date(0)
+                    )
+                }
+        }
+    }
+
+    val peopleWithKnownConversations = remember(geohashPeople, knownNostrPeople) {
+        (geohashPeople + knownNostrPeople).distinctBy { it.id.lowercase() }
+    }
+    
 
     val palette = LocalBitchatPalette.current
     val colorScheme = MaterialTheme.colorScheme
@@ -88,18 +125,18 @@ fun GeohashPeopleList(
         value = currentGeohash to derivedHex
     }
     val myHex = derivedSelfIdentity?.takeIf { it.first == currentGeohash }?.second
-    val peopleIncludingSelf = remember(geohashPeople, myHex, nickname) {
+    val peopleIncludingSelf = remember(peopleWithKnownConversations, myHex, nickname) {
         val currentMyHex = myHex
-        if (currentMyHex != null && geohashPeople.none { it.id.equals(currentMyHex, ignoreCase = true) }) {
+        if (currentMyHex != null && peopleWithKnownConversations.none { it.id.equals(currentMyHex, ignoreCase = true) }) {
             listOf(
                 GeoPerson(
                     id = currentMyHex,
                     displayName = nickname.ifBlank { "anon" },
                     lastSeen = Date(0)
                 )
-            ) + geohashPeople
+            ) + peopleWithKnownConversations
         } else {
-            geohashPeople
+            peopleWithKnownConversations
         }
     }
     val visiblePeople = remember(peopleIncludingSelf, excludedIdentityAliases) {

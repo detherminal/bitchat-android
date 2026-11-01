@@ -319,6 +319,11 @@ fun MessageInput(
     currentChannel: String?,
     nickname: String,
     showMediaButtons: Boolean,
+    showMoneroControls: Boolean = false,
+    isMoneroModeActive: Boolean = false,
+    onMoneroModeToggle: () -> Unit = {},
+    onMoneroAddressShare: () -> Unit = {},
+    isWalletReady: Boolean = false,
     mentionPeerIdentities: Map<String, PeerIdentity> = emptyMap(),
     recorderFactory: ((String?, String?) -> VoiceRecorder)? = null,
     activePublicTalker: String? = null,
@@ -343,6 +348,7 @@ fun MessageInput(
     var isLiveRecording by remember { mutableStateOf(false) }
     var elapsedMs by remember { mutableStateOf(0L) }
     var amplitude by remember { mutableStateOf(0) }
+    var showMoneroActions by remember { mutableStateOf(false) }
     val cashuToken = remember(value.text) {
         CashuTokenDecoder.bareToken(value.text)
     }
@@ -456,6 +462,61 @@ fun MessageInput(
                     }
                 }
             }
+        // Keep Monero actions in one compact menu so the composer stays focused
+        // on writing messages and media controls.
+        if (showMoneroControls && !isRecording) {
+            Box {
+                IconButton(
+                    onClick = { showMoneroActions = true },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AccountBalanceWallet,
+                        contentDescription = if (isWalletReady) {
+                            "Monero actions"
+                        } else {
+                            "Monero actions; wallet is loading"
+                        },
+                        modifier = Modifier.size(20.dp),
+                        tint = when {
+                            isMoneroModeActive -> Color(0xFFFF9500)
+                            isWalletReady -> colorScheme.onSurfaceVariant
+                            else -> colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                        }
+                    )
+                }
+
+                DropdownMenu(
+                    expanded = showMoneroActions,
+                    onDismissRequest = { showMoneroActions = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Share wallet address") },
+                        leadingIcon = {
+                            Icon(Icons.Filled.Share, contentDescription = null)
+                        },
+                        onClick = {
+                            showMoneroActions = false
+                            onMoneroAddressShare()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(if (isMoneroModeActive) "Exit XMR mode" else "Send XMR")
+                        },
+                        enabled = isWalletReady,
+                        leadingIcon = {
+                            Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null)
+                        },
+                        onClick = {
+                            showMoneroActions = false
+                            onMoneroModeToggle()
+                        }
+                    )
+                }
+            }
+        }
+        
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -530,9 +591,12 @@ fun MessageInput(
                 )
                 if (placeholderAlpha > 0f) {
                     Text(
-                        text = if (
-                            selectedPrivatePeer == null && currentChannel == null && activePublicTalker != null
-                        ) "$activePublicTalker is live" else stringResource(R.string.type_a_message_placeholder),
+                        text = when {
+                            isMoneroModeActive -> "Enter XMR amount"
+                            selectedPrivatePeer == null && currentChannel == null && activePublicTalker != null ->
+                                "$activePublicTalker is live"
+                            else -> stringResource(R.string.type_a_message_placeholder)
+                        },
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontFamily = BitchatFontFamily
                         ),
@@ -625,7 +689,7 @@ fun MessageInput(
                     )
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (showMediaButtons) {
+                        if (showMediaButtons && !isMoneroModeActive) {
                             // The camera steps aside while recording so the microphone is the
                             // only thing that can be released.
                             AnimatedVisibility(
