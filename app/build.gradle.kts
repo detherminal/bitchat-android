@@ -149,6 +149,32 @@ android {
     }
 }
 
+// Guava supplies ListenableFuture for the AndroidX futures APIs. Exclude the
+// standalone copy brought in by CameraX from Android app classpaths to avoid
+// packaging the same class twice.
+val androidAppClasspathConfigurations = setOf(
+    "debugAndroidTestCompileClasspath",
+    "debugAndroidTestLintChecksClasspath",
+    "debugAndroidTestRuntimeClasspath",
+    "debugCompileClasspath",
+    "debugLintChecksClasspath",
+    "debugRuntimeClasspath",
+    "releaseAndroidTestCompileClasspath",
+    "releaseAndroidTestLintChecksClasspath",
+    "releaseAndroidTestRuntimeClasspath",
+    "releaseCompileClasspath",
+    "releaseLintChecksClasspath",
+    "releaseRuntimeClasspath"
+)
+configurations.configureEach {
+    if (name in androidAppClasspathConfigurations) {
+        exclude(group = "com.google.guava", module = "listenablefuture")
+    }
+    if (name.startsWith("hiltAnnotationProcessor")) {
+        exclude(group = "org.projectlombok", module = "lombok")
+    }
+}
+
 composeCompiler {
     // Kotlin 2.4.10's optional Compose group-key mapping depends on unspecified
     // class-file iteration order. Keep the normal R8 mapping, but omit that

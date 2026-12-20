@@ -43,6 +43,7 @@ import com.bitchat.android.panic.ProcessRestarter
 import com.bitchat.android.service.notifications.NotificationManager
 import com.bitchat.android.services.AppStateStore
 import com.bitchat.android.services.ConversationListPreferences
+import com.bitchat.android.services.ContactDirectory
 import com.bitchat.android.services.DataManager
 import com.bitchat.android.services.DeletedPrivateConversation
 import com.bitchat.android.services.MessageRouter
@@ -73,8 +74,14 @@ import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /**
@@ -899,6 +906,10 @@ class ChatViewModel @Inject constructor(
             senderPeerID = "system"
         )
         messageManager.addPrivateMessageNoUnread(peerID, systemMessage)
+    }
+
+    fun addSystemMessage(message: String) {
+        messageManager.addSystemMessage(message)
     }
 
     fun sendDirectMessage(peer: String, message: String): Boolean {
