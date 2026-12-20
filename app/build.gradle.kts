@@ -4,6 +4,9 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.parcelize)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.hilt)
 }
 
 // Opt-in instrumentation of the minified variant; production release signing is unchanged.
@@ -55,7 +58,6 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
-
     }
 
     dependenciesInfo {
@@ -82,10 +84,8 @@ android {
                 signingConfig = signingConfigs.getByName("debug")
                 proguardFiles("release-instrumentation.pro")
             }
-            // Preserve the fork's JNI build defaults. The upstream scanner
-            // instrumentation still needs a minified release variant.
-            isMinifyEnabled = releaseUiTests
-            isShrinkResources = releaseUiTests
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -116,15 +116,22 @@ android {
         }
     }
 
-    // Updated packaging configuration for Monerujo
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     packaging {
-        // For .so files (native libraries)
         jniLibs {
             pickFirsts += "**/libc++_shared.so"
             pickFirsts += "**/libjsc.so"
-            pickFirsts += "**/libmonerujo.so"  // Add Monerujo library
+            pickFirsts += "**/libmonerujo.so"
+            // Required for 16 KB page-size alignment on Android 15+ / Google Play.
+            useLegacyPackaging = false
         }
-        // For other resources
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "META-INF/DEPENDENCIES"
@@ -135,17 +142,6 @@ android {
             excludes += setOf("META-INF/LICENSE.md", "META-INF/LICENSE-NOTICE.md", "META-INF/NOTICE.md")
         }
     }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-
-    buildFeatures {
-        compose = true
-        buildConfig = true
-    }
-
     lint {
         baseline = file("lint-baseline.xml")
         abortOnError = false
@@ -168,13 +164,15 @@ kotlin {
 }
 
 dependencies {
-    // --- Lombok (compile-time only, not packaged in APK) ---
     compileOnly("org.projectlombok:lombok:1.18.46")
     annotationProcessor("org.projectlombok:lombok:1.18.46")
-
-    // Optional: For annotation processing in test sources
     testCompileOnly("org.projectlombok:lombok:1.18.46")
     testAnnotationProcessor("org.projectlombok:lombok:1.18.46")
+
+    implementation(project(":core:domain"))
+    implementation(project(":core:designsystem"))
+    implementation(project(":core:tor"))
+    implementation(project(":core:mesh"))
 
     // Core Android dependencies
     implementation(libs.androidx.core.ktx)
@@ -191,6 +189,14 @@ dependencies {
     
     // Navigation
     implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.navigation3.runtime)
+    implementation(libs.androidx.navigation3.ui)
+    implementation(libs.androidx.lifecycle.viewmodel.navigation3)
+
+    // Dependency injection (Hilt)
+    implementation(libs.hilt.android)
+    implementation(libs.androidx.hilt.navigation.compose)
+    ksp(libs.hilt.compiler)
     
     // Permissions
     implementation(libs.accompanist.permissions)
@@ -210,27 +216,18 @@ dependencies {
     // JSON
     implementation(libs.gson)
     
-    // Guava
-    implementation(libs.guava)
-
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)
     
     // Bluetooth
     implementation(libs.nordic.ble)
 
-    // Monerujo dependencies
+    implementation(libs.guava)
     implementation("org.json:json:20231013")
-
-    // Logging
     implementation("com.jakewharton.timber:timber:5.0.1")
-
-    // Networking
     implementation("com.squareup.retrofit2:retrofit:2.9.0")
     implementation("com.squareup.retrofit2:converter-gson:2.9.0")
-
     implementation("androidx.recyclerview:recyclerview:1.3.2")
-
 
     // WebSocket
     implementation(libs.okhttp)
@@ -257,6 +254,8 @@ dependencies {
     implementation(libs.androidx.exifinterface)
     
     // Testing
+    testImplementation(testFixtures(project(":core:mesh")))
+    testImplementation(libs.androidx.lifecycle.runtime.testing)
     testImplementation(libs.bundles.testing)
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)

@@ -34,7 +34,7 @@ class NostrDirectMessageHandler(
     private val updateDeliveryStatus: (String, DeliveryStatus) -> Unit,
     private val scope: CoroutineScope,
     private val repo: GeohashRepository,
-    private val dataManager: com.bitchat.android.ui.DataManager,
+    private val dataManager: com.bitchat.android.services.DataManager,
     private val seenStoreProvider: () -> SeenMessageStore = {
         SeenMessageStore.getInstance(application)
     },
@@ -57,14 +57,7 @@ class NostrDirectMessageHandler(
 ) {
     companion object {
         private const val TAG = "NostrDirectMessageHandler"
-        private const val MAX_RUMOR_FUTURE_SKEW_SECONDS = 600L // 10 minutes
-        private const val MAX_RUMOR_PAST_AGE_SECONDS = 173_700L // 48 hours + 15 minutes
         private val HEX_64_REGEX = Regex("^[0-9a-f]{64}$")
-
-        internal fun isPlausibleRumorTimestamp(rumorTimestampSec: Int, nowSec: Long): Boolean {
-            val age = nowSec - rumorTimestampSec.toLong()
-            return age >= -MAX_RUMOR_FUTURE_SKEW_SECONDS && age <= MAX_RUMOR_PAST_AGE_SECONDS
-        }
     }
 
     private val seenStore by lazy(seenStoreProvider)
@@ -94,13 +87,19 @@ class NostrDirectMessageHandler(
                 }
                 if (dedupe(giftWrap.id)) return@launch
 
+                val nowSec = clockSeconds()
+                if (!NostrTimestampPolicy.isAcceptableGiftWrapTimestamp(giftWrap.createdAt, nowSec)) {
+                    Log.v(TAG, "Ignoring gift wrap with implausible created_at")
+                    return@launch
+                }
+
                 val decrypted = NostrProtocol.decryptPrivateMessageDetailed(giftWrap, identity)
                 if (decrypted == null) {
                     Log.w(TAG, "Failed to decrypt Nostr message")
                     return@launch
                 }
 
-                if (!isPlausibleRumorTimestamp(decrypted.timestamp, clockSeconds())) {
+                if (!NostrTimestampPolicy.isPlausibleRumorTimestamp(decrypted.timestamp, nowSec)) {
                     Log.w(TAG, "Dropping Nostr DM with implausible rumor timestamp")
                     return@launch
                 }
@@ -371,7 +370,7 @@ class NostrDirectMessageHandler(
 
     private fun decodeEmbeddedBitChatPacket(content: String): BitchatPacket? {
         val base64Content = content.removePrefix("bitchat1:")
-        val packetData = base64URLDecode(base64Content) ?: return null
+        val packetData = NostrEmbeddedPacketDecoder.decodeBounded(base64Content) ?: return null
         return BitchatPacket.fromBinaryData(packetData)
     }
 
@@ -402,8 +401,6 @@ class NostrDirectMessageHandler(
         when (payload.type) {
             NoisePayloadType.PRIVATE_MESSAGE -> {
                 val pm = PrivateMessagePacket.decode(payload.data) ?: return
-                val existingMessages = state.getPrivateChatsValue()[conversationID] ?: emptyList()
-                if (existingMessages.any { it.id == pm.messageID }) return
 
                 val favoriteControl = FavoriteControlMessage.parse(pm.content)
                 if (favoriteControl != null) {
@@ -416,6 +413,19 @@ class NostrDirectMessageHandler(
                     )
                     if (!admitted) return
                     if (!seenStore.hasDelivered(pm.messageID)) {
+                        sendDeliveryAck(pm.messageID, senderPubkey, recipientIdentity, isGeohashDm)
+                        seenStore.markDelivered(pm.messageID)
+                    }
+                    return
+                }
+
+                if (pm.content.isBlank()) return
+
+                val existingMessages = state.getPrivateChatsValue()[conversationID] ?: emptyList()
+                if (existingMessages.any { it.id == pm.messageID }) {
+                    // Duplicate retry after a lost ACK: keep UI/storage idempotent while
+                    // re-acknowledging so the sender's persistent outbox can settle.
+                    if (!privateChatManager.isPeerBlocked(conversationID)) {
                         sendDeliveryAck(pm.messageID, senderPubkey, recipientIdentity, isGeohashDm)
                         seenStore.markDelivered(pm.messageID)
                     }
@@ -452,12 +462,21 @@ class NostrDirectMessageHandler(
                         origin = PrivateMessageOrigin.NOSTR
                     )
                 }
-                if (!admitted) return
-
-                if (!seenStore.hasDelivered(pm.messageID)) {
-                    sendDeliveryAck(pm.messageID, senderPubkey, recipientIdentity, isGeohashDm)
-                    seenStore.markDelivered(pm.messageID)
+                if (!admitted) {
+                    // If the message was already delivered previously (e.g. AppStateStore
+                    // deduplicated a retry after UI history was unloaded), still re-ACK unless
+                    // the peer is blocked. A genuine persistence failure on a new message has
+                    // not been marked delivered yet and must not be acknowledged.
+                    if (seenStore.hasDelivered(pm.messageID) && !privateChatManager.isPeerBlocked(conversationID)) {
+                        sendDeliveryAck(pm.messageID, senderPubkey, recipientIdentity, isGeohashDm)
+                    }
+                    return
                 }
+
+                // Always emit a delivery ACK once admitted, including when seenStore already
+                // recorded an earlier delivery (e.g., retry after history unload and lost ACK).
+                sendDeliveryAck(pm.messageID, senderPubkey, recipientIdentity, isGeohashDm)
+                seenStore.markDelivered(pm.messageID)
 
                 if (isViewing && !suppressUnread) {
                     sendReadReceipt(pm.messageID, senderPubkey, recipientIdentity, isGeohashDm)
@@ -467,6 +486,11 @@ class NostrDirectMessageHandler(
             }
             NoisePayloadType.DELIVERED -> {
                 val messageId = String(payload.data, Charsets.UTF_8)
+                runCatching {
+                    com.bitchat.android.services.MessageRouter
+                        .tryGetInstance()
+                        ?.onMessageAcknowledged(messageId, conversationID)
+                }
                 withContext(Dispatchers.Main) {
                     updateDeliveryStatus(
                         messageId,
@@ -476,6 +500,11 @@ class NostrDirectMessageHandler(
             }
             NoisePayloadType.READ_RECEIPT -> {
                 val messageId = String(payload.data, Charsets.UTF_8)
+                runCatching {
+                    com.bitchat.android.services.MessageRouter
+                        .tryGetInstance()
+                        ?.onMessageAcknowledged(messageId, conversationID)
+                }
                 withContext(Dispatchers.Main) {
                     updateDeliveryStatus(
                         messageId,
@@ -601,21 +630,6 @@ class NostrDirectMessageHandler(
         } catch (e: Exception) {
             Log.w(TAG, "Failed to handle Nostr favorite notification: ${e.message}")
             false
-        }
-    }
-
-    private fun base64URLDecode(input: String): ByteArray? {
-        return try {
-            val padded = input.replace("-", "+")
-                .replace("_", "/")
-                .let { str ->
-                    val padding = (4 - str.length % 4) % 4
-                    str + "=".repeat(padding)
-                }
-            android.util.Base64.decode(padded, android.util.Base64.DEFAULT)
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to decode base64url: ${e.message}")
-            null
         }
     }
 }

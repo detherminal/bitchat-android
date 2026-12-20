@@ -47,7 +47,12 @@
     public <methods>;
 }
 
-# Monero wallet JNI (native code resolves these by name)
+# Gson reads and writes these classes reflectively by field name.
+-keep class com.bitchat.android.geohash.OpenStreetMapGeocoderProvider$OsmResponse { *; }
+-keep class com.bitchat.android.geohash.OpenStreetMapGeocoderProvider$OsmAddress { *; }
+-keep class com.bitchat.android.geohash.LocationChannelManager$PersistedChannel { *; }
+
+# Monero wallet JNI classes are resolved by native code.
 -keep class com.m2049r.xmrwallet.** { *; }
 -keep class com.bitchat.android.monero.** { *; }
 -keepclasseswithmembernames class * {

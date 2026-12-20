@@ -17,7 +17,7 @@ import java.util.Date
 class GeohashRepository(
     private val application: Application,
     private val state: ChatState,
-    private val dataManager: com.bitchat.android.ui.DataManager,
+    private val dataManager: com.bitchat.android.services.DataManager,
     private val scope: CoroutineScope,
     private val participantStore: GeohashParticipantStore = GeohashParticipantStore()
 ) {
@@ -63,13 +63,12 @@ class GeohashRepository(
      */
     @Synchronized
     fun findPubkeyByNickname(targetNickname: String): String? {
-        val targetBase = targetNickname.substringBefore("#")
-        val targetSuffix = targetNickname.substringAfter("#", "").takeIf { it.isNotEmpty() }
-        val matches = geoNicknames.entries.filter { (pubkey, nickname) ->
-            nickname.substringBefore("#") == targetBase &&
-                (targetSuffix == null || pubkey.endsWith(targetSuffix, ignoreCase = true))
-        }
-        return matches.singleOrNull()?.key
+        // Same unique-or-nil rule as mesh: colliding nicks must use the
+        // people-list suffix (last four hex characters of the pubkey).
+        return com.bitchat.android.ui.uniquePeerIDForNickname(
+            targetNickname,
+            geoNicknames,
+        ) { pubkey -> "#${pubkey.takeLast(4)}" }
     }
 
     /** Resolve a block command within the displayed channel, including anonymous senders. */
@@ -99,17 +98,17 @@ class GeohashRepository(
 
     @Synchronized
     fun findPubkeyByShortId(shortId: String): String? {
-        // First check cached nicknames (fastest)
-        var found = geoNicknames.keys.firstOrNull { it.startsWith(shortId, ignoreCase = true) }
-        if (found != null) return found
-
-        // If not found in nicknames (e.g. anon user), check all known participants across all geohashes
-        for (participants in geohashParticipants.values) {
-            found = participants.keys.firstOrNull { it.startsWith(shortId, ignoreCase = true) }
-            if (found != null) return found
+        val needle = shortId.trim().lowercase()
+        if (needle.isEmpty()) return null
+        // An 8-hex sender id is only a prefix. Two participants can share it, and the
+        // first map hit would open a DM with the wrong person. Normalize hex case before
+        // deduplicating so the same key stored in different cases counts once.
+        val keys = LinkedHashSet<String>()
+        geoNicknames.keys.forEach { keys.add(it.lowercase()) }
+        geohashParticipants.values.forEach { participants ->
+            participants.keys.forEach { keys.add(it.lowercase()) }
         }
-        
-        return null
+        return keys.filter { it.startsWith(needle) }.singleOrNull()
     }
 
     // peerID alias -> nostr pubkey mapping for geohash DMs and temp aliases
@@ -222,18 +221,20 @@ class GeohashRepository(
         }
         participantStore.pruneExpired()
         val participants = geohashParticipants[geohash].orEmpty()
+        val myHex = try {
+            NostrIdentityBridge.deriveIdentity(geohash, application).publicKeyHex
+        } catch (_: Exception) {
+            null
+        }
         // exclude blocked users from people list
         val people = participants.filterKeys { !dataManager.isGeohashUserBlocked(it) }
             .map { (pubkeyHex, lastSeen) ->
             // Use our actual nickname for self; otherwise use cached nickname or anon
-            val base = try {
-                val myHex = currentGeohash?.let { NostrIdentityBridge.deriveIdentity(it, application).publicKeyHex }
-                if (myHex != null && myHex.equals(pubkeyHex, true)) {
-                    state.getNicknameValue() ?: "anon"
-                } else {
-                    getCachedNickname(pubkeyHex) ?: "anon"
-                }
-            } catch (_: Exception) { getCachedNickname(pubkeyHex) ?: "anon" }
+            val base = if (myHex != null && myHex.equals(pubkeyHex, true)) {
+                state.getNicknameValue() ?: "anon"
+            } else {
+                getCachedNickname(pubkeyHex) ?: "anon"
+            }
             GeoPerson(
                 id = pubkeyHex.lowercase(),
                 displayName = base, // UI can add #hash if necessary

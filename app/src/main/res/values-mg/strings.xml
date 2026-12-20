@@ -47,8 +47,10 @@
     <string name="notification_messages_from_people">%1$d hafatra avy amin\'ny olona %2$d</string>
     <string name="notification_more_conversations">ary %1$d resaka hafa</string>
     <string name="notification_active_peers_title">bitchatter akaiky!</string>
-    <string name="notification_active_peers_one">Olona 1 manodidina</string>
-    <string name="notification_active_peers_many">Olona %1$d manodidina</string>
+    <plurals name="notification_active_peers_body">
+        <item quantity="one">Olona %1$d manodidina</item>
+        <item quantity="other">Olona %1$d manodidina</item>
+    </plurals>
     <string name="notification_new_messages">Hafatra vaovao</string>
     <string name="notification_new_location_messages">Hafatra Toerana Vaovao</string>
     <string name="notification_mentions_in">Voatonona ao amin\'ny %1$s</string>
@@ -429,4 +431,27 @@
     <string name="cd_show_whole_globe">Asehoy ny tany manontolo</string>
     <string name="cd_globe_activity">resaka mavitrika %1$d, olona %2$d an-tserasera</string>
     <string name="cd_channel_activity">olona %1$d, hafatra %2$d tao anatin\'ny ora farany</string>
+    <!-- Walkie-talkie -->
+    <string name="walkie_title">Walkie-talkie</string>
+    <string name="cd_open_walkie">Sokafy ny walkie-talkie</string>
+    <string name="walkie_nearby_count">%1$d eo akaiky</string>
+    <string name="walkie_encrypted">voaafina</string>
+    <string name="walkie_hold_to_talk">tazomy raha hiteny</string>
+    <string name="walkie_on_air">eo am-pandefasana</string>
+    <string name="walkie_recording">mandrakitra</string>
+    <string name="walkie_release_to_cancel">alefaso raha hanafoana</string>
+    <string name="walkie_sending">mandefa…</string>
+    <string name="walkie_sent">lasa</string>
+    <string name="walkie_sent_at_limit">lasa · fetra 1 minitra</string>
+    <string name="walkie_canceled">nofoanana</string>
+    <string name="walkie_too_short">tazomy ela kokoa kely</string>
+    <string name="walkie_failed">tsy azo ampiasaina ny mikrô</string>
+    <string name="walkie_talking">miteny i %1$s</string>
+    <string name="walkie_playing_live">mandeha mivantana</string>
+    <string name="walkie_ready_live">mivantana rehefa miteny ianao</string>
+    <string name="walkie_ready_voice_note">tsy misy rohy mivantana · mandefa hafatra feo</string>
+    <string name="walkie_ready_live_off">maty ny feo mivantana · mandefa hafatra feo</string>
+    <string name="walkie_hint_slide_cancel">atosiho hiala raha hanafoana</string>
+    <string name="walkie_a11y_talk">manomboka miteny</string>
+    <string name="walkie_a11y_send">alefaso</string>
 </resources>

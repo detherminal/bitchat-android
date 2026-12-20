@@ -47,8 +47,10 @@
     <string name="notification_messages_from_people">%2$d ადამიანიდან %1$d შეტყობინება</string>
     <string name="notification_more_conversations">და კიდევ %1$d საუბარი</string>
     <string name="notification_active_peers_title">bitchatter-ები ახლოს!</string>
-    <string name="notification_active_peers_one">1 ადამიანი ახლოს</string>
-    <string name="notification_active_peers_many">ახლოს %1$d ადამიანი</string>
+    <plurals name="notification_active_peers_body">
+        <item quantity="one">%1$d ადამიანი ახლოს</item>
+        <item quantity="other">ახლოს %1$d ადამიანი</item>
+    </plurals>
     <string name="notification_new_messages">ახალი შეტყობინებები</string>
     <string name="notification_new_location_messages">მდებარეობის ახალი შეტყობინებები</string>
     <string name="notification_mentions_in">ხსენება %1$s-ში</string>
@@ -409,4 +411,27 @@
     <string name="cd_show_whole_globe">მთელი გლობუსის ჩვენება</string>
     <string name="cd_globe_activity">%1$d აქტიური ჩატი, %2$d ადამიანი ონლაინ</string>
     <string name="cd_channel_activity">%1$d ადამიანი, %2$d შეტყობინება ბოლო საათში</string>
+    <!-- Walkie-talkie -->
+    <string name="walkie_title">რაცია</string>
+    <string name="cd_open_walkie">რაციის გახსნა</string>
+    <string name="walkie_nearby_count">%1$d ახლოს</string>
+    <string name="walkie_encrypted">დაშიფრული</string>
+    <string name="walkie_hold_to_talk">დააჭირეთ და ისაუბრეთ</string>
+    <string name="walkie_on_air">ეთერში</string>
+    <string name="walkie_recording">იწერება</string>
+    <string name="walkie_release_to_cancel">გაუშვით გასაუქმებლად</string>
+    <string name="walkie_sending">იგზავნება…</string>
+    <string name="walkie_sent">გაიგზავნა</string>
+    <string name="walkie_sent_at_limit">გაიგზავნა · 1 წუთის ლიმიტი</string>
+    <string name="walkie_canceled">გაუქმდა</string>
+    <string name="walkie_too_short">ცოტა დიდხანს დააჭირეთ</string>
+    <string name="walkie_failed">მიკროფონი მიუწვდომელია</string>
+    <string name="walkie_talking">%1$s საუბრობს</string>
+    <string name="walkie_playing_live">პირდაპირ უკრავს</string>
+    <string name="walkie_ready_live">საუბრისას პირდაპირ გადაიცემა</string>
+    <string name="walkie_ready_voice_note">პირდაპირი კავშირი არ არის · გაიგზავნება ხმოვანი ჩანაწერი</string>
+    <string name="walkie_ready_live_off">პირდაპირი ხმა გამორთულია · გაიგზავნება ხმოვანი ჩანაწერი</string>
+    <string name="walkie_hint_slide_cancel">გასაუქმებლად გაასრიალეთ გვერდზე</string>
+    <string name="walkie_a11y_talk">საუბრის დაწყება</string>
+    <string name="walkie_a11y_send">გაგზავნა</string>
 </resources>

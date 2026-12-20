@@ -47,8 +47,10 @@
     <string name="notification_messages_from_people">%1$d Nachrichten von %2$d Personen</string>
     <string name="notification_more_conversations">und %1$d weitere Unterhaltungen</string>
     <string name="notification_active_peers_title">bitchatter in der Nähe!</string>
-    <string name="notification_active_peers_one">1 Person in der Nähe</string>
-    <string name="notification_active_peers_many">%1$d Personen in der Nähe</string>
+    <plurals name="notification_active_peers_body">
+        <item quantity="one">%1$d Person in der Nähe</item>
+        <item quantity="other">%1$d Personen in der Nähe</item>
+    </plurals>
     <string name="notification_new_messages">Neue Nachrichten</string>
     <string name="notification_new_location_messages">Neue Standort‑Nachrichten</string>
     <string name="notification_mentions_in">Erwähnt in %1$s</string>
@@ -411,4 +413,27 @@
     <string name="cd_show_whole_globe">Ganzen Globus anzeigen</string>
     <string name="cd_globe_activity">%1$d aktive Chats, %2$d Personen online</string>
     <string name="cd_channel_activity">%1$d Personen, %2$d Nachrichten in der letzten Stunde</string>
+    <!-- Walkie-talkie -->
+    <string name="walkie_title">Walkie-Talkie</string>
+    <string name="cd_open_walkie">Walkie-Talkie öffnen</string>
+    <string name="walkie_nearby_count">%1$d in der Nähe</string>
+    <string name="walkie_encrypted">verschlüsselt</string>
+    <string name="walkie_hold_to_talk">zum Sprechen halten</string>
+    <string name="walkie_on_air">auf Sendung</string>
+    <string name="walkie_recording">Aufnahme</string>
+    <string name="walkie_release_to_cancel">loslassen zum Abbrechen</string>
+    <string name="walkie_sending">wird gesendet…</string>
+    <string name="walkie_sent">gesendet</string>
+    <string name="walkie_sent_at_limit">gesendet · 1-Minuten-Limit</string>
+    <string name="walkie_canceled">abgebrochen</string>
+    <string name="walkie_too_short">etwas länger halten</string>
+    <string name="walkie_failed">Mikrofon nicht verfügbar</string>
+    <string name="walkie_talking">%1$s spricht</string>
+    <string name="walkie_playing_live">Live-Wiedergabe</string>
+    <string name="walkie_ready_live">wird live übertragen, während du sprichst</string>
+    <string name="walkie_ready_voice_note">keine Live-Verbindung · sendet Sprachnotiz</string>
+    <string name="walkie_ready_live_off">Live-Sprache ist aus · sendet Sprachnotiz</string>
+    <string name="walkie_hint_slide_cancel">zum Abbrechen wegziehen</string>
+    <string name="walkie_a11y_talk">sprechen beginnen</string>
+    <string name="walkie_a11y_send">senden</string>
 </resources>

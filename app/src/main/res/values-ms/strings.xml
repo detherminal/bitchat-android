@@ -44,8 +44,9 @@
   <string name="notification_messages_from_people">%1$d mesej daripada %2$d orang</string>
   <string name="notification_more_conversations">dan %1$d perbualan lagi</string>
   <string name="notification_active_peers_title">👥 bitchatter berdekatan!</string>
-  <string name="notification_active_peers_one">1 orang berdekatan</string>
-  <string name="notification_active_peers_many">%1$d orang berdekatan</string>
+  <plurals name="notification_active_peers_body">
+      <item quantity="other">%1$d orang berdekatan</item>
+  </plurals>
   <string name="notification_new_messages">Mesej Baharu</string>
   <string name="notification_new_location_messages">Mesej Lokasi Baharu</string>
   <string name="notification_mentions_in">Disebut dalam %1$s</string>
@@ -452,4 +453,27 @@
     <string name="cd_show_whole_globe">Tunjukkan seluruh glob</string>
     <string name="cd_globe_activity">%1$d sembang aktif, %2$d orang dalam talian</string>
     <string name="cd_channel_activity">%1$d orang, %2$d mesej dalam sejam lepas</string>
+  <!-- Walkie-talkie -->
+  <string name="walkie_title">Walkie-talkie</string>
+  <string name="cd_open_walkie">Buka walkie-talkie</string>
+  <string name="walkie_nearby_count">%1$d berdekatan</string>
+  <string name="walkie_encrypted">disulitkan</string>
+  <string name="walkie_hold_to_talk">tahan untuk bercakap</string>
+  <string name="walkie_on_air">sedang bersiaran</string>
+  <string name="walkie_recording">merakam</string>
+  <string name="walkie_release_to_cancel">lepaskan untuk batal</string>
+  <string name="walkie_sending">menghantar…</string>
+  <string name="walkie_sent">dihantar</string>
+  <string name="walkie_sent_at_limit">dihantar · had 1 minit</string>
+  <string name="walkie_canceled">dibatalkan</string>
+  <string name="walkie_too_short">tahan lebih lama sedikit</string>
+  <string name="walkie_failed">mikrofon tidak tersedia</string>
+  <string name="walkie_talking">%1$s sedang bercakap</string>
+  <string name="walkie_playing_live">dimainkan secara langsung</string>
+  <string name="walkie_ready_live">disiarkan langsung semasa anda bercakap</string>
+  <string name="walkie_ready_voice_note">tiada pautan langsung · menghantar nota suara</string>
+  <string name="walkie_ready_live_off">suara langsung dimatikan · menghantar nota suara</string>
+  <string name="walkie_hint_slide_cancel">leret menjauh untuk batal</string>
+  <string name="walkie_a11y_talk">mula bercakap</string>
+  <string name="walkie_a11y_send">hantar</string>
 </resources>
