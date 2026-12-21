@@ -475,7 +475,7 @@ class MainActivity : OrientationAwareActivity() {
                                 com.bitchat.android.ui.walkie.WalkieTarget.PublicMesh
                             }
                             com.bitchat.android.ui.walkie.WalkieTalkieContent(
-                                target = target,
+                                initialTarget = target,
                                 viewModel = chatViewModel,
                                 onDismiss = { navigator.remove(route) }
                             )
