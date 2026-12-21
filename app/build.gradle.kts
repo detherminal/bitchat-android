@@ -292,11 +292,10 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
 
-// Robolectric resolves Android runtime jars itself (outside Gradle dependency resolution).
-// Its legacy repo1 endpoint rejects cold GitHub-hosted runners with HTTP 403.
+// Robolectric resolves Android runtime jars outside Gradle's configured repositories.
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     systemProperty(
         "robolectric.dependency.repo.url",
-        "https://repo.maven.apache.org/maven2"
+        "https://maven-central.storage-download.googleapis.com/maven2"
     )
 }

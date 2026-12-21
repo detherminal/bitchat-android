@@ -1,16 +1,26 @@
 <img width="256" height="256" alt="icon_128x128@2x" src="https://github.com/user-attachments/assets/90133f83-b4f6-41c6-aab9-25d0859d2a47" />
 
-## bitchat for Android
+# Bitchat for Android with Monero
 
-A decentralized peer-to-peer messaging app with dual transport architecture: local Bluetooth mesh networks for offline communication and internet-based Nostr protocol for global reach. No accounts, no phone numbers, no central servers.
+Bitchat is a peer-to-peer messenger for Android. It uses Bluetooth LE and Wi-Fi Aware for nearby mesh chat and Nostr relays for internet messaging. This fork adds an on-device Monero wallet and XMR payments in one-to-one chats.
 
-This is the Android implementation of bitchat, fully protocol-compatible with the [iOS version](https://github.com/permissionlesstech/bitchat) for cross-platform mesh communication.
+## Monero wallet for Android
 
-[bitchat.free](http://bitchat.free)
+- **Wallet:** Create or restore a mainnet, testnet, or stagenet wallet. View its balance and transaction history, share a receiving address, and configure the Monero daemon used for wallet sync.
+- **Payments in chat:** Share an address, request an amount, and send XMR from a private conversation. The wallet supports transaction ID announcements and signed transaction delivery. The demo shows the Android and iOS clients exchanging payment messages.
+- **Settlement:** Bitchat carries payment messages over the mesh. The wallet uses the configured Monero daemon to sync and broadcast, and payments settle on the Monero blockchain. Check the receiving wallet's transaction history and confirmation count to verify a payment.
 
-[GitHub Releases](https://github.com/permissionlesstech/bitchat-android/releases)
+### Demo
 
-[<img alt="Get it on Google Play" height="60" src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png"/>](https://play.google.com/store/apps/details?id=com.bitchat.droid)
+The demo shows an iOS wallet preparing a transfer, followed by the payment messages in chat and the incoming transaction details on Android.
+
+https://github.com/user-attachments/assets/5e5b996d-6539-4ce7-a10d-853e4d1f6635
+
+[Download the MP4](docs/media/Bitchat_Monero_Demo.mp4) (2:29)
+
+### Install or build
+
+Use the **Releases** section of this fork for signed Android APKs when available, or [build the Monero branch from source](#building). The [release guide](docs/maintainer-release-guide.md) covers APK signing and verification.
 
 ## See it in action
 
@@ -43,14 +53,6 @@ This project is released into the public domain. See the [LICENSE](LICENSE.md) f
 - **Emergency Wipe**: Triple-tap to instantly clear all data
 - **Cross-Platform**: Binary protocol compatible with bitchat on iOS and macOS
 
-## Monero Integration
-
-Bitchat Android includes a Monero payment flow that uses private mesh messaging to exchange payment details and transaction IDs between peers. The included demo shows the user flow from sharing a payment address through reviewing the detected transaction in Transaction History.
-
-[![Watch the Monero integration demo](docs/media/bitchat_with_monero_demo.jpg)](docs/media/bitchat_with_monero_demo.mp4)
-
-[Open the full Monero demo video](docs/media/bitchat_with_monero_demo.mp4) (MP4, 1:27)
-
 ## Technical Architecture
 
 ### Bluetooth Mesh Network (Offline)
@@ -75,12 +77,11 @@ Bitchat Android includes a Monero payment flow that uses private mesh messaging 
 
 ## Building
 
-Requires Android Studio and the Android SDK (API 26+).
+Use JDK 21 and the Android SDK versions listed in [the Gradle version catalog](gradle/libs.versions.toml). The phone app runs on Android 8.0 or later. Build it from a checkout of this fork.
 
 ```bash
-git clone https://github.com/permissionlesstech/bitchat-android.git
-cd bitchat-android
-./gradlew assembleDebug
+git switch with-monero
+./gradlew :app:assembleDebug
 ```
 
 Install on a connected device:
@@ -91,11 +92,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 The app requests Bluetooth, location (required for BLE scanning), and notification permissions at runtime.
 
-Release APKs and the Android App Bundle can be rebuilt byte-for-byte in the
-pinned Linux container. Maintainers should follow the
-[Android release guide](docs/maintainer-release-guide.md). See
-[Reproducible builds](docs/reproducible-builds.md) for the build trust model
-and public GitHub/Google Play verification procedures.
+The release workflow builds two independent unsigned copies in a pinned Linux container and compares their bytes before attesting them. See the [Android release guide](docs/maintainer-release-guide.md) for signing and the [reproducible builds guide](docs/reproducible-builds.md) for verification.
 
 ## Testing
 
