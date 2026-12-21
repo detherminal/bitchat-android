@@ -462,61 +462,6 @@ fun MessageInput(
                     }
                 }
             }
-        // Keep Monero actions in one compact menu so the composer stays focused
-        // on writing messages and media controls.
-        if (showMoneroControls && !isRecording) {
-            Box {
-                IconButton(
-                    onClick = { showMoneroActions = true },
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.AccountBalanceWallet,
-                        contentDescription = if (isWalletReady) {
-                            "Monero actions"
-                        } else {
-                            "Monero actions; wallet is loading"
-                        },
-                        modifier = Modifier.size(20.dp),
-                        tint = when {
-                            isMoneroModeActive -> Color(0xFFFF9500)
-                            isWalletReady -> colorScheme.onSurfaceVariant
-                            else -> colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                        }
-                    )
-                }
-
-                DropdownMenu(
-                    expanded = showMoneroActions,
-                    onDismissRequest = { showMoneroActions = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Share wallet address") },
-                        leadingIcon = {
-                            Icon(Icons.Filled.Share, contentDescription = null)
-                        },
-                        onClick = {
-                            showMoneroActions = false
-                            onMoneroAddressShare()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = {
-                            Text(if (isMoneroModeActive) "Exit XMR mode" else "Send XMR")
-                        },
-                        enabled = isWalletReady,
-                        leadingIcon = {
-                            Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null)
-                        },
-                        onClick = {
-                            showMoneroActions = false
-                            onMoneroModeToggle()
-                        }
-                    )
-                }
-            }
-        }
-        
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -654,90 +599,151 @@ fun MessageInput(
             val latestChannel = rememberUpdatedState(currentChannel)
             val latestOnSendVoiceNote = rememberUpdatedState(onSendVoiceNote)
 
-            AnimatedContent(
-                targetState = hasText,
-                transitionSpec = {
-                    (
-                        fadeIn(tween(BitchatMotion.STANDARD_MS)) +
-                            scaleIn(
-                                initialScale = 0.7f,
-                                animationSpec = tween(
-                                    BitchatMotion.STANDARD_MS,
-                                    easing = FastOutSlowInEasing
-                                )
-                            )
-                    ).togetherWith(
-                        fadeOut(tween(BitchatMotion.QUICK_MS)) +
-                            scaleOut(
-                                targetScale = 0.7f,
-                                animationSpec = tween(
-                                    BitchatMotion.QUICK_MS,
-                                    easing = FastOutSlowInEasing
-                                )
-                            )
-                    ) using SizeTransform(clip = false) { _, _ ->
-                        tween(BitchatMotion.STANDARD_MS, easing = FastOutSlowInEasing)
-                    }
-                },
+            Row(
                 modifier = Modifier.padding(end = 6.dp, bottom = 6.dp),
-                label = "composerActions"
-            ) { showSend ->
-                if (showSend) {
-                    SendButton(
-                        isAccented = latestSelectedPeer.value != null || latestChannel.value != null,
-                        onSend = onSend
-                    )
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (showMediaButtons && !isMoneroModeActive) {
-                            // The camera steps aside while recording so the microphone is the
-                            // only thing that can be released.
-                            AnimatedVisibility(
-                                visible = !isRecording,
-                                enter = fadeIn(tween(BitchatMotion.STANDARD_MS)) +
-                                    expandHorizontally(
-                                        tween(BitchatMotion.STANDARD_MS, easing = FastOutSlowInEasing)
-                                    ),
-                                exit = fadeOut(tween(BitchatMotion.QUICK_MS)) +
-                                    shrinkHorizontally(
-                                        tween(BitchatMotion.QUICK_MS, easing = FastOutSlowInEasing)
-                                    )
-                            ) {
-                                ImagePickerButton(
-                                    onImageReady = { outPath ->
-                                        onSendImageNote(
-                                            latestSelectedPeer.value,
-                                            latestChannel.value,
-                                            outPath
-                                        )
-                                    }
-                                )
-                            }
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (showMoneroControls && !isRecording) {
+                    val walletInteractionSource = remember { MutableInteractionSource() }
+                    val isWalletPressed by walletInteractionSource.collectIsPressedAsState()
 
-                            // The slide-to-cancel target sits well clear of the record
-                            // button (camera's slot plus a gap), rests as a cancel disc,
-                            // leans toward an approaching finger and snaps red on hover.
-                            AnimatedVisibility(
-                                visible = isRecording,
-                                enter = fadeIn(tween(BitchatMotion.STANDARD_MS)) +
-                                    expandHorizontally(
-                                        tween(BitchatMotion.STANDARD_MS, easing = FastOutSlowInEasing)
-                                    ),
-                                exit = fadeOut(tween(BitchatMotion.QUICK_MS)) +
-                                    shrinkHorizontally(
-                                        tween(BitchatMotion.QUICK_MS, easing = FastOutSlowInEasing)
-                                    )
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    RecordingCancelButton(
-                                        hover = cancelHover,
-                                        proximity = cancelProximity,
-                                        pull = cancelPull,
-                                        onBounds = { cancelBounds = it }
-                                    )
-                                    Spacer(Modifier.width(24.dp))
+                    Box {
+                        ComposerActionSurface(
+                            isActive = isMoneroModeActive,
+                            isPressed = isWalletPressed,
+                            activeColor = Color(0xFFFF9500),
+                            contentDescription = if (isWalletReady) {
+                                "Monero actions"
+                            } else {
+                                "Monero actions; wallet is loading"
+                            },
+                            modifier = Modifier.clickable(
+                                interactionSource = walletInteractionSource,
+                                indication = null
+                            ) { showMoneroActions = true }
+                        ) { tint ->
+                            Icon(
+                                imageVector = Icons.Filled.AccountBalanceWallet,
+                                contentDescription = null,
+                                modifier = Modifier.size(ComposerIconSize),
+                                tint = if (isWalletReady) tint else tint.copy(alpha = 0.45f)
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = showMoneroActions,
+                            onDismissRequest = { showMoneroActions = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Share wallet address") },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Share, contentDescription = null)
+                                },
+                                onClick = {
+                                    showMoneroActions = false
+                                    onMoneroAddressShare()
                                 }
-                            }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(if (isMoneroModeActive) "Exit XMR mode" else "Send XMR")
+                                },
+                                enabled = isWalletReady,
+                                leadingIcon = {
+                                    Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null)
+                                },
+                                onClick = {
+                                    showMoneroActions = false
+                                    onMoneroModeToggle()
+                                }
+                            )
+                        }
+                    }
+                }
+
+                AnimatedContent(
+                    targetState = hasText,
+                    transitionSpec = {
+                        (
+                            fadeIn(tween(BitchatMotion.STANDARD_MS)) +
+                                scaleIn(
+                                    initialScale = 0.7f,
+                                    animationSpec = tween(
+                                        BitchatMotion.STANDARD_MS,
+                                        easing = FastOutSlowInEasing
+                                    )
+                                )
+                        ).togetherWith(
+                            fadeOut(tween(BitchatMotion.QUICK_MS)) +
+                                scaleOut(
+                                    targetScale = 0.7f,
+                                    animationSpec = tween(
+                                        BitchatMotion.QUICK_MS,
+                                        easing = FastOutSlowInEasing
+                                    )
+                                )
+                        ) using SizeTransform(clip = false) { _, _ ->
+                            tween(BitchatMotion.STANDARD_MS, easing = FastOutSlowInEasing)
+                        }
+                    },
+                    label = "composerActions"
+                ) { showSend ->
+                    if (showSend) {
+                        SendButton(
+                            isAccented = latestSelectedPeer.value != null || latestChannel.value != null,
+                            onSend = onSend
+                        )
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (showMediaButtons && !isMoneroModeActive) {
+                                // The camera steps aside while recording so the microphone is the
+                                // only thing that can be released.
+                                AnimatedVisibility(
+                                    visible = !isRecording,
+                                    enter = fadeIn(tween(BitchatMotion.STANDARD_MS)) +
+                                        expandHorizontally(
+                                            tween(BitchatMotion.STANDARD_MS, easing = FastOutSlowInEasing)
+                                        ),
+                                    exit = fadeOut(tween(BitchatMotion.QUICK_MS)) +
+                                        shrinkHorizontally(
+                                            tween(BitchatMotion.QUICK_MS, easing = FastOutSlowInEasing)
+                                        )
+                                ) {
+                                    ImagePickerButton(
+                                        onImageReady = { outPath ->
+                                            onSendImageNote(
+                                                latestSelectedPeer.value,
+                                                latestChannel.value,
+                                                outPath
+                                            )
+                                        }
+                                    )
+                                    }
+
+                                // The slide-to-cancel target sits well clear of the record
+                                // button (camera's slot plus a gap), rests as a cancel disc,
+                                // leans toward an approaching finger and snaps red on hover.
+                                AnimatedVisibility(
+                                    visible = isRecording,
+                                    enter = fadeIn(tween(BitchatMotion.STANDARD_MS)) +
+                                        expandHorizontally(
+                                            tween(BitchatMotion.STANDARD_MS, easing = FastOutSlowInEasing)
+                                        ),
+                                    exit = fadeOut(tween(BitchatMotion.QUICK_MS)) +
+                                        shrinkHorizontally(
+                                            tween(BitchatMotion.QUICK_MS, easing = FastOutSlowInEasing)
+                                        )
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        RecordingCancelButton(
+                                            hover = cancelHover,
+                                            proximity = cancelProximity,
+                                            pull = cancelPull,
+                                            onBounds = { cancelBounds = it }
+                                        )
+                                        Spacer(Modifier.width(24.dp))
+                                    }
+                                }
 
                             VoiceRecordButton(
                                 isRecording = isRecording,
@@ -801,6 +807,7 @@ fun MessageInput(
                 }
             }
         }
+    }
     }
 
     // Auto-stop handled inside VoiceRecordButton

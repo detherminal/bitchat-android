@@ -460,39 +460,6 @@ fun MeshPeerListSheet(
                         }
                     }
 
-                    // Monero tools section
-                    item(key = "monero_tools") {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                        MoneroToolsSection(
-                            onHistoryClick = {
-                                onShowTransactionHistory()
-                                onDismiss()
-                            },
-                            onSettingsClick = {
-                                viewModel.showDaemonConfigDialog()
-                                onDismiss()
-                            }
-                        )
-                    }
-                    if (viewModel.isWalletReady) {
-                        item(key = "monero_wallet") {
-                            WalletDetailsSection(
-                                viewModel = viewModel,
-                                onShowRestoreWalletDialog = onShowRestoreWalletDialog
-                            )
-                        }
-                    }
-                    if (selectedLocationChannel !is ChannelID.Location &&
-                        bridgeUiState.participants.isNotEmpty()
-                    ) {
-                        item(key = "bridged_people_section") {
-                            BridgedPeopleSection(
-                                participants = bridgeUiState.participants,
-                                modifier = Modifier.padding(top = 20.dp)
-                            )
-                        }
-                    }
-
                     if (selectedLocationChannel !is ChannelID.Location) {
                         item(key = "groups_section") {
                             GroupSection(
@@ -507,6 +474,31 @@ fun MeshPeerListSheet(
                                 onNewGroup = { showNewGroupSheet = true }
                             )
                         }
+
+                        if (bridgeUiState.participants.isNotEmpty()) {
+                            item(key = "bridged_people_section") {
+                                BridgedPeopleSection(
+                                    participants = bridgeUiState.participants,
+                                    modifier = Modifier.padding(top = 20.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    item(key = "monero_section") {
+                        MoneroSection(
+                            viewModel = viewModel,
+                            modifier = Modifier.padding(top = 20.dp),
+                            onHistoryClick = {
+                                onShowTransactionHistory()
+                                onDismiss()
+                            },
+                            onSettingsClick = {
+                                viewModel.showDaemonConfigDialog()
+                                onDismiss()
+                            },
+                            onShowRestoreWalletDialog = onShowRestoreWalletDialog
+                        )
                     }
                 }
 
@@ -2463,241 +2455,6 @@ fun PrivateChatSheet(
                 ) { Text("Cancel") }
             }
         )
-    }
-}
-
-// ── Monero tools added from SidebarComponents ────────────────────────────
-
-@Composable
-private fun MoneroToolsSection(
-    onHistoryClick: () -> Unit,
-    onSettingsClick: () -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-
-    Column {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Default.CurrencyExchange,
-                contentDescription = null,
-                modifier = Modifier.size(12.dp),
-                tint = colorScheme.onSurface.copy(alpha = 0.6f)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = "MONERO TOOLS",
-                style = MaterialTheme.typography.labelSmall,
-                color = colorScheme.onSurface.copy(alpha = 0.6f),
-                fontWeight = FontWeight.Bold
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onSettingsClick() }
-                .padding(horizontal = 24.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Default.Settings,
-                contentDescription = "Wallet Settings",
-                modifier = Modifier.size(16.dp),
-                tint = colorScheme.onSurface.copy(alpha = 0.7f)
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = "Wallet Settings",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colorScheme.onSurface
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onHistoryClick() }
-                .padding(horizontal = 24.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Default.History,
-                contentDescription = "Transaction history",
-                modifier = Modifier.size(16.dp),
-                tint = colorScheme.onSurface.copy(alpha = 0.7f)
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = "Transaction History",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colorScheme.onSurface
-            )
-        }
-    }
-}
-
-@Composable
-private fun WalletDetailsSection(
-    viewModel: ChatViewModel,
-    onShowRestoreWalletDialog: () -> Unit = {}
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    var isExpanded by remember { mutableStateOf(false) }
-    var showSeed by remember { mutableStateOf(false) }
-    val rescanActive = viewModel.isRescanInProgress
-    val rescanQueued = viewModel.isRescanQueued
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { isExpanded = !isExpanded }
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Default.Info,
-                contentDescription = null,
-                modifier = Modifier.size(12.dp),
-                tint = colorScheme.onSurface.copy(alpha = 0.6f)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = "WALLET DETAILS",
-                style = MaterialTheme.typography.labelSmall,
-                color = colorScheme.onSurface.copy(alpha = 0.6f),
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
-            IconButton(
-                enabled = !rescanActive,
-                onClick = { viewModel.rescanFromBirthdayBlock() },
-                modifier = Modifier.size(24.dp)
-            ) {
-                if (rescanActive) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(15.dp),
-                        strokeWidth = 2.dp,
-                        color = colorScheme.primary
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = "Scan wallet from Birthday Block",
-                        modifier = Modifier.size(16.dp),
-                        tint = colorScheme.onSurface.copy(alpha = 0.6f)
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(4.dp))
-            IconButton(
-                onClick = onShowRestoreWalletDialog,
-                modifier = Modifier.size(24.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.SwapHoriz,
-                    contentDescription = "Change Wallet / Restore",
-                    modifier = Modifier.size(16.dp),
-                    tint = colorScheme.onSurface.copy(alpha = 0.6f)
-                )
-            }
-            Spacer(modifier = Modifier.width(4.dp))
-            Icon(
-                imageVector = if (isExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
-                contentDescription = if (isExpanded) "Collapse Wallet Details" else "Expand Wallet Details",
-                modifier = Modifier.size(18.dp),
-                tint = colorScheme.onSurface.copy(alpha = 0.6f)
-            )
-        }
-
-        if (rescanActive) {
-            Row(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = if (rescanQueued) Icons.Default.Schedule else Icons.Default.Sync,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                    tint = colorScheme.primary
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (rescanQueued) {
-                        "Wallet is syncing; scan will start automatically"
-                    } else {
-                        "Scanning wallet from Birthday Block…"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.onSurface.copy(alpha = 0.75f)
-                )
-            }
-        }
-
-        if (isExpanded) {
-            // Address
-            Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) {
-                Text("Address", style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurface.copy(alpha = 0.7f))
-                Text(
-                    text = viewModel.myWalletAddress.collectAsStateWithLifecycle().value ?: "",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.onSurface
-                )
-            }
-
-            // Seed
-            Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Seed Phrase", style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurface.copy(alpha = 0.7f), modifier = Modifier.weight(1f))
-                    IconButton(onClick = {
-                        if (!showSeed) viewModel.fetchSeed()
-                        showSeed = !showSeed
-                    }, modifier = Modifier.size(24.dp)) {
-                        Icon(
-                            imageVector = if (showSeed) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                            contentDescription = "Toggle Seed Phrase Visibility",
-                            modifier = Modifier.size(16.dp),
-                            tint = colorScheme.onSurface.copy(alpha = 0.7f)
-                        )
-                    }
-                }
-                Text(
-                    text = if (showSeed) viewModel.walletSeed else "••••••••••••••••••••••••••••••••",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.onSurface
-                )
-            }
-
-            // Network Height
-            Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) {
-                Text("Sync Height / Network", style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurface.copy(alpha = 0.7f))
-                Text(
-                    text = "${viewModel.walletHeight} / ${viewModel.daemonHeight}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.onSurface
-                )
-            }
-
-            // Balance
-            Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) {
-                Text("Balance", style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurface.copy(alpha = 0.7f))
-                Text(
-                    text = "Total: ${viewModel.totalBalance} XMR",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.onSurface
-                )
-                Text(
-                    text = "Unlocked: ${viewModel.currentBalance} XMR",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.onSurface.copy(alpha = 0.7f)
-                )
-            }
-        }
     }
 }
 

@@ -19,6 +19,12 @@
     <string name="back">Back</string>
     <string name="people">People</string>
     <string name="channels">Channels</string>
+    <string name="monero" tools:ignore="MissingTranslation">Monero</string>
+    <string name="wallet_settings" tools:ignore="MissingTranslation">Wallet settings</string>
+    <string name="transaction_history" tools:ignore="MissingTranslation">Transaction history</string>
+    <string name="wallet_details" tools:ignore="MissingTranslation">Wallet details</string>
+    <string name="expand_wallet_details" tools:ignore="MissingTranslation">Expand wallet details</string>
+    <string name="collapse_wallet_details" tools:ignore="MissingTranslation">Collapse wallet details</string>
     <string name="groups" tools:ignore="MissingTranslation">Groups</string>
     <string name="private_group" tools:ignore="MissingTranslation">Private group</string>
     <string name="cd_group_chat" tools:ignore="MissingTranslation">Private group chat</string>

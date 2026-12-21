@@ -1,11 +1,16 @@
 package com.bitchat.android.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -13,15 +18,17 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import android.content.Context
 import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
-import com.bitchat.android.monero.wallet.WalletSuite
+import com.bitchat.android.ui.theme.BitchatFontFamily
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Properties
@@ -47,229 +54,320 @@ fun DaemonConfigDialog(
 ) {
     if (!isVisible) return
 
-    var host by remember { mutableStateOf(initialConfig.host) }
-    var port by remember { mutableStateOf(initialConfig.port) }
-    var username by remember { mutableStateOf(initialConfig.username) }
-    var password by remember { mutableStateOf(initialConfig.password) }
-    var ssl by remember { mutableStateOf(initialConfig.ssl) }
-    var autoSync by remember { mutableStateOf(initialConfig.autoSync) }
-    var networkType by remember { mutableStateOf(initialConfig.networkType) }
-    var showPassword by remember { mutableStateOf(false) }
-    var isTestingConnection by remember { mutableStateOf(false) }
-
-    val isValidConfig = host.isNotBlank() && 
-                       port.isNotBlank() && 
-                       port.toIntOrNull() != null &&
-                       port.toInt() in 1..65535
+    var host by remember(initialConfig) { mutableStateOf(initialConfig.host) }
+    var port by remember(initialConfig) { mutableStateOf(initialConfig.port) }
+    var username by remember(initialConfig) { mutableStateOf(initialConfig.username) }
+    var password by remember(initialConfig) { mutableStateOf(initialConfig.password) }
+    var ssl by remember(initialConfig) { mutableStateOf(initialConfig.ssl) }
+    var autoSync by remember(initialConfig) { mutableStateOf(initialConfig.autoSync) }
+    var networkType by remember(initialConfig) {
+        mutableStateOf(normalizeDaemonNetworkType(initialConfig.networkType))
+    }
+    var showPassword by remember(initialConfig) { mutableStateOf(false) }
+    var showAuthentication by remember(initialConfig) {
+        mutableStateOf(initialConfig.username.isNotBlank() || initialConfig.password.isNotBlank())
+    }
+    val portNumber = port.toIntOrNull()
+    val isPortValid = portNumber != null && portNumber in 1..65535
+    val isValidConfig = host.isNotBlank() && isPortValid
+    val scrollState = rememberScrollState()
 
     Dialog(
         onDismissRequest = { if (!isLoading) onDismiss() },
         properties = DialogProperties(
             dismissOnBackPress = !isLoading,
             dismissOnClickOutside = !isLoading,
-            usePlatformDefaultWidth = false
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
         )
     ) {
-        Card(
-            modifier = Modifier.fillMaxSize(),
-            shape = RectangleShape,
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+                .padding(12.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Column(
+            Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .widthIn(max = 480.dp)
+                    .heightIn(max = 640.dp),
+                shape = AboutCardShape,
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
             ) {
-                Text(
-                    text = "Daemon Configuration",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Text(
-                    text = "Configure your Monero daemon connection settings",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                )
-
-                HorizontalDivider()
-
-                // Host field
-                OutlinedTextField(
-                    value = host,
-                    onValueChange = { host = it.trim() },
-                    label = { Text("Daemon Host") },
-                    placeholder = { Text("xmr-node.cakewallet.com") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    enabled = !isLoading
-                )
-
-                // Port field
-                OutlinedTextField(
-                    value = port,
-                    onValueChange = { 
-                        if (it.all { char -> char.isDigit() }) {
-                            port = it
-                        }
-                    },
-                    label = { Text("Port") },
-                    placeholder = { Text("18089") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    enabled = !isLoading,
-                    isError = port.isNotBlank() && (port.toIntOrNull() == null || port.toInt() !in 1..65535),
-                    supportingText = {
-                        if (port.isNotBlank() && (port.toIntOrNull() == null || port.toInt() !in 1..65535)) {
-                            Text("Port must be between 1 and 65535")
-                        }
-                    }
-                )
-
-                // Username field (optional)
-                OutlinedTextField(
-                    value = username,
-                    onValueChange = { username = it },
-                    label = { Text("Username (optional)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    enabled = !isLoading
-                )
-
-                // Password field (optional)
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("Password (optional)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { showPassword = !showPassword }) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(scrollState)
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Monero daemon",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontFamily = BitchatFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = onDismiss,
+                            enabled = !isLoading,
+                            modifier = Modifier.size(40.dp)
+                        ) {
                             Icon(
-                                imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = if (showPassword) "Hide password" else "Show password"
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Close daemon settings",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                    },
-                    enabled = !isLoading
-                )
+                    }
 
-                // SSL checkbox
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = host,
+                            onValueChange = { host = it.trim() },
+                            label = { Text("Host") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            enabled = !isLoading
+                        )
+                        OutlinedTextField(
+                            value = port,
+                            onValueChange = { value ->
+                                if (value.all(Char::isDigit)) port = value
+                            },
+                            label = { Text("Port") },
+                            modifier = Modifier.width(96.dp),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            enabled = !isLoading,
+                            isError = port.isNotBlank() && !isPortValid,
+                            supportingText = {
+                                if (port.isNotBlank() && !isPortValid) {
+                                    Text("Use 1–65535")
+                                }
+                            }
+                        )
+                    }
+
+                    var networkMenuOpen by remember { mutableStateOf(false) }
+                    ExposedDropdownMenuBox(
+                        expanded = networkMenuOpen,
+                        onExpandedChange = { if (!isLoading) networkMenuOpen = it }
+                    ) {
+                        OutlinedTextField(
+                            value = daemonNetworkLabel(networkType),
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Network") },
+                            trailingIcon = {
+                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = networkMenuOpen)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .menuAnchor(
+                                    type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
+                                    enabled = !isLoading
+                                ),
+                            enabled = !isLoading
+                        )
+
+                        ExposedDropdownMenu(
+                            expanded = networkMenuOpen,
+                            onDismissRequest = { networkMenuOpen = false }
+                        ) {
+                            listOf("mainnet", "testnet", "stagenet").forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text(daemonNetworkLabel(option)) },
+                                    onClick = {
+                                        networkType = option
+                                        networkMenuOpen = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    DaemonSwitchRow(
+                        title = "Use SSL/TLS",
                         checked = ssl,
-                        onCheckedChange = { ssl = it },
-                        enabled = !isLoading
+                        enabled = !isLoading,
+                        onCheckedChange = { ssl = it }
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Use SSL/TLS encryption",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-
-                // AutoSync checkbox
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(
+                    DaemonSwitchRow(
+                        title = "Automatic sync",
                         checked = autoSync,
-                        onCheckedChange = { autoSync = it },
-                        enabled = !isLoading
+                        enabled = !isLoading,
+                        onCheckedChange = { autoSync = it }
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Enable Automatic Sync",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
 
-                // Network type dropdown
-                var expanded by remember { mutableStateOf(false) }
-                val networkOptions = listOf("mainnet", "testnet", "stagenet")
-                
-                ExposedDropdownMenuBox(
-                    expanded = expanded,
-                    onExpandedChange = { expanded = it && !isLoading }
-                ) {
-                    OutlinedTextField(
-                        value = networkType,
-                        onValueChange = { },
-                        readOnly = true,
-                        label = { Text("Network Type") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .menuAnchor(),
-                        enabled = !isLoading
-                    )
-                    
-                    ExposedDropdownMenu(
-                        expanded = expanded,
-                        onDismissRequest = { expanded = false }
+                            .clickable(enabled = !isLoading) {
+                                showAuthentication = !showAuthentication
+                            }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        networkOptions.forEach { option ->
-                            DropdownMenuItem(
-                                text = { Text(option) },
-                                onClick = {
-                                    networkType = option
-                                    expanded = false
+                        Text(
+                            text = "Authentication (optional)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontFamily = BitchatFontFamily,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = if (showAuthentication) {
+                                Icons.Default.KeyboardArrowUp
+                            } else {
+                                Icons.Default.KeyboardArrowDown
+                            },
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    if (showAuthentication) {
+                        OutlinedTextField(
+                            value = username,
+                            onValueChange = { username = it },
+                            label = { Text("Username") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            enabled = !isLoading
+                        )
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            label = { Text("Password") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            visualTransformation = if (showPassword) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = { showPassword = !showPassword },
+                                    enabled = !isLoading
+                                ) {
+                                    Icon(
+                                        imageVector = if (showPassword) {
+                                            Icons.Default.VisibilityOff
+                                        } else {
+                                            Icons.Default.Visibility
+                                        },
+                                        contentDescription = if (showPassword) {
+                                            "Hide password"
+                                        } else {
+                                            "Show password"
+                                        }
+                                    )
                                 }
-                            )
-                        }
-                    }
-                }
-
-                HorizontalDivider()
-
-                // Action buttons
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.weight(1f),
-                        enabled = !isLoading
-                    ) {
-                        Text("Cancel")
+                            },
+                            enabled = !isLoading
+                        )
                     }
 
-                    Button(
-                        onClick = {
-                            val config = DaemonConfig(
-                                host = host,
-                                port = port,
-                                username = username,
-                                password = password,
-                                ssl = ssl,
-                                autoSync = autoSync,
-                                networkType = networkType
-                            )
-                            onSave(config)
-                        },
-                        modifier = Modifier.weight(1f),
-                        enabled = isValidConfig && !isLoading
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (isLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
+                        TextButton(
+                            onClick = onDismiss,
+                            enabled = !isLoading
+                        ) {
+                            Text("Cancel")
                         }
-                        Text(if (isLoading) "Saving..." else "Save & Connect")
+                        Button(
+                            onClick = {
+                                onSave(
+                                    DaemonConfig(
+                                        host = host.trim(),
+                                        port = port,
+                                        username = username,
+                                        password = password,
+                                        ssl = ssl,
+                                        autoSync = autoSync,
+                                        networkType = networkType
+                                    )
+                                )
+                            },
+                            enabled = isValidConfig && !isLoading
+                        ) {
+                            if (isLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
+                            Text(if (isLoading) "Saving…" else "Save")
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+internal fun normalizeDaemonNetworkType(value: String): String = when (value.trim().lowercase()) {
+    "1", "testnet" -> "testnet"
+    "2", "stagenet" -> "stagenet"
+    else -> "mainnet"
+}
+
+private fun daemonNetworkLabel(value: String): String = when (normalizeDaemonNetworkType(value)) {
+    "testnet" -> "Testnet"
+    "stagenet" -> "Stagenet"
+    else -> "Mainnet"
+}
+
+@Composable
+private fun DaemonSwitchRow(
+    title: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onCheckedChange
+            )
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            fontFamily = BitchatFontFamily,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            enabled = enabled
+        )
     }
 }
 
